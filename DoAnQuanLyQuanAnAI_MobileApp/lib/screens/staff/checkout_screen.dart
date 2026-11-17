@@ -508,7 +508,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
                 children: [
                   TextButton.icon(
                     onPressed: () async {
@@ -528,7 +530,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     icon: const Icon(Icons.person_search_outlined, size: 18),
                     label: const Text('Tra cứu nâng cao'),
                   ),
-                  const SizedBox(width: 8),
                   TextButton.icon(
                     onPressed: () async {
                       final registered = await Navigator.push<Customer>(

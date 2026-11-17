@@ -534,29 +534,37 @@ class _MenuItemCard extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        _formatCurrency(item.price),
-                        style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primary),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            _formatCurrency(item.price),
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary),
+                          ),
+                        ),
                       ),
+                      const SizedBox(width: 4),
                       // ── Qty Controls ───────────────
                       quantity == 0
                           ? _AddButton(
                               onTap: item.isAvailable ? onAdd : null)
                           : Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 _QtyButton(
                                     icon: Icons.remove_rounded,
                                     onTap: onRemove),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 8),
+                                      horizontal: 6),
                                   child: Text('$quantity',
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w700,
-                                          fontSize: 14)),
+                                          fontSize: 13)),
                                 ),
                                 _QtyButton(
                                     icon: Icons.add_rounded,

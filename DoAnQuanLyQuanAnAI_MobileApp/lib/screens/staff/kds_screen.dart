@@ -792,31 +792,37 @@ class _KdsTicketCard extends StatelessWidget {
       child: Row(
         children: [
           // Mã đơn badge & Tên bàn nổi bật (High Contrast Chef View)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: isReady ? const Color(0xFFDCFCE7) : const Color(0xFF0F172A),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.table_restaurant_rounded,
-                  color: isReady ? const Color(0xFF15803D) : Colors.white,
-                  size: 17,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  order.tableName.toUpperCase(),
-                  style: TextStyle(
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isReady ? const Color(0xFFDCFCE7) : const Color(0xFF0F172A),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.table_restaurant_rounded,
                     color: isReady ? const Color(0xFF15803D) : Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 16,
-                    letterSpacing: 0.5,
+                    size: 17,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      order.tableName.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isReady ? const Color(0xFF15803D) : Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 16,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(width: 8),

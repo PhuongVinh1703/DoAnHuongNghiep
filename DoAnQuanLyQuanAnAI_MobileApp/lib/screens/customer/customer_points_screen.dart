@@ -159,31 +159,35 @@ class _CustomerPointsScreenState extends State<CustomerPointsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        title: const Text('Điểm tích lũy'),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [Tab(text: 'Tích điểm'), Tab(text: 'Lịch sử')],
-        ),
-      ),
       body: Consumer<CustomerProvider>(
         builder: (context, prov, child) {
           final cust = prov.currentCustomer;
-          return Column(
-            children: [
-              // Points overview card
-              if (cust != null) _buildPointsCard(cust.points, cust.tier),
-
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildRedeemQrTab(),
-                    _buildHistoryTab(prov),
-                  ],
+          return NestedScrollView(
+            headerSliverBuilder: (context, innerBoxIsScrolled) {
+              return [
+                SliverAppBar(
+                  title: const Text('Điểm tích lũy'),
+                  floating: true,
+                  pinned: true,
+                  forceElevated: innerBoxIsScrolled,
+                  bottom: TabBar(
+                    controller: _tabController,
+                    tabs: const [Tab(text: 'Tích điểm'), Tab(text: 'Lịch sử')],
+                  ),
                 ),
-              ),
-            ],
+                if (cust != null)
+                  SliverToBoxAdapter(
+                    child: _buildPointsCard(cust.points, cust.tier),
+                  ),
+              ];
+            },
+            body: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildRedeemQrTab(),
+                _buildHistoryTab(prov),
+              ],
+            ),
           );
         },
       ),

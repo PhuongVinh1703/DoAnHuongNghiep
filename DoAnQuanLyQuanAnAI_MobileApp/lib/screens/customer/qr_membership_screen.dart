@@ -85,12 +85,20 @@ class _QrMembershipScreenState extends State<QrMembershipScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              const Text('Reserve & Relish', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                              Text('Membership', style: TextStyle(color: Colors.white.withAlpha(180), fontSize: 13)),
-                            ]),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                const Text(
+                                  'Reserve & Relish',
+                                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text('Membership', style: TextStyle(color: Colors.white.withAlpha(180), fontSize: 13)),
+                              ]),
+                            ),
+                            const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(color: Colors.white.withAlpha(40), borderRadius: BorderRadius.circular(100)),
                               child: Row(mainAxisSize: MainAxisSize.min, children: [
                                 const Icon(Icons.star_rounded, color: Colors.amber, size: 16),
@@ -209,7 +217,7 @@ class _QrMembershipScreenState extends State<QrMembershipScreen> {
                   physics: const NeverScrollableScrollPhysics(),
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
-                  childAspectRatio: 1.4,
+                  childAspectRatio: 1.25,
                   children: [
                     _BenefitCard(icon: Icons.percent_rounded, title: '${_getTierDiscount(customer.tier)}% Off', subtitle: 'All orders'),
                     _BenefitCard(icon: Icons.cake_rounded, title: 'Birthday Gift', subtitle: 'Free dessert'),
@@ -242,12 +250,26 @@ class _BenefitCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         border: Border.all(color: AppColors.outlineVariant.withAlpha(50)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, size: 24, color: AppColors.primary),
-        const SizedBox(height: 10),
-        Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-        Text(subtitle, style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 24, color: AppColors.primary),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+          ),
+        ],
+      ),
     );
   }
 }

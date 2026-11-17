@@ -602,12 +602,16 @@ class _SmartTableCard extends StatelessWidget {
                   children: [
                     Icon(Icons.receipt_long_rounded, size: 11, color: AppColors.primary.withAlpha(180)),
                     const SizedBox(width: 4),
-                    Text(
-                      'Chạm để xem món đã gọi',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: AppColors.primary.withAlpha(180),
-                        fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Text(
+                        'Chạm để xem món đã gọi',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: AppColors.primary.withAlpha(180),
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -618,12 +622,16 @@ class _SmartTableCard extends StatelessWidget {
                   children: [
                     Icon(Icons.event_available_rounded, size: 11, color: Colors.amber[900]),
                     const SizedBox(width: 4),
-                    Text(
-                      'Chạm để đón khách / hủy giữ',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: Colors.amber[900],
-                        fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Text(
+                        'Chạm để đón khách / hủy giữ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Colors.amber[900],
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
