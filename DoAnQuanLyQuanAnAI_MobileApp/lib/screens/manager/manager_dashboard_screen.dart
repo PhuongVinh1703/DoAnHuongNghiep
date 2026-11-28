@@ -16,6 +16,8 @@ import 'package:doanquanlyquananai_mobileapp/screens/manager/menu_availability_s
 import 'package:doanquanlyquananai_mobileapp/screens/manager/ai_alerts_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/manager/discount_management_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/manager/reservation_manage_screen.dart';
+import 'package:doanquanlyquananai_mobileapp/screens/manager/branch_management_screen.dart';
+import 'package:doanquanlyquananai_mobileapp/screens/manager/table_management_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/staff_main_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/cashier_main_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/kds_screen.dart';
@@ -578,7 +580,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                 const SizedBox(height: 18),
 
                 // ── Operational Navigation Grid ──────────────────────────────
-                _NavGrid(loadDashboardData: _loadDashboardData),
+                _NavGrid(
+                  loadDashboardData: _loadDashboardData,
+                  onBranchesChanged: _initDashboard,
+                ),
 
                 const SizedBox(height: 24),
 
@@ -1682,7 +1687,11 @@ class _TopItemCard extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _NavGrid extends StatelessWidget {
   final VoidCallback loadDashboardData;
-  const _NavGrid({required this.loadDashboardData});
+  final Future<void> Function()? onBranchesChanged;
+  const _NavGrid({
+    required this.loadDashboardData,
+    this.onBranchesChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1727,6 +1736,21 @@ class _NavGrid extends StatelessWidget {
         'color': const Color(0xFF6A1B9A),
         'bg': const Color(0xFFF3E5F5),
       },
+      {
+        'icon': Icons.table_restaurant_rounded,
+        'label': 'Quản lý bàn',
+        'route': '/tables_manage',
+        'color': const Color(0xFF00695C),
+        'bg': const Color(0xFFE0F2F1),
+      },
+      if (isAdmin)
+        {
+          'icon': Icons.storefront_rounded,
+          'label': 'Chi nhánh',
+          'route': '/branches',
+          'color': const Color(0xFF3949AB),
+          'bg': const Color(0xFFE8EAF6),
+        },
       if (isAdmin)
         {
           'icon': Icons.people_alt_rounded,
@@ -1793,6 +1817,20 @@ class _NavGrid extends StatelessWidget {
                     builder: (_) => const StaffManagementScreen(),
                   ),
                 );
+              } else if (route == '/tables_manage') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const TableManagementScreen(),
+                  ),
+                ).then((_) => loadDashboardData());
+              } else if (route == '/branches') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const BranchManagementScreen(),
+                  ),
+                ).then((_) => onBranchesChanged?.call());
               } else if (route == '/menu') {
                 Navigator.push(
                   context,

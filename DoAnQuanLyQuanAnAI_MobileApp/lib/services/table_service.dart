@@ -56,12 +56,12 @@ class TableService {
 
   Future<ApiResult<DiningTable>> createTable({
     required String tableName,
-    required int capacity,
+    int capacity = 4,
     required int branchId,
   }) async {
     try {
       final res = await _db.from('DiningTables').insert({
-        'TableName': tableName,
+        'TableName': tableName.trim(),
         'Capacity':  capacity,
         'BranchId':  branchId,
         'Status':    0,
@@ -73,22 +73,115 @@ class TableService {
     }
   }
 
-  Future<ApiResult<void>> toggleActive(int tableId) async {
+  Future<ApiResult<DiningTable>> updateTable({
+    required int tableId,
+    required String tableName,
+  }) async {
+    try {
+      final res = await _db
+          .from('DiningTables')
+          .update({'TableName': tableName.trim()})
+          .eq('TableId', tableId)
+          .select()
+          .single();
+      return ApiResult.success(DiningTable.fromJson(res));
+    } catch (e) {
+      return ApiResult.failure('Không thể cập nhật bàn: $e');
+    }
+  }
+
+  Future<ApiResult<bool>> toggleActive(int tableId) async {
     try {
       // Lấy trạng thái hiện tại rồi đảo ngược
       final current = await _db
           .from('DiningTables')
-          .select('IsActive')
+          .select('IsActive, Status')
           .eq('TableId', tableId)
           .single();
-      final newActive = !(current['IsActive'] as bool);
+      final isActive = current['IsActive'] as bool? ?? true;
+      final status = current['Status'] as int? ?? 0;
+
+      if (isActive && status != 0) {
+        return ApiResult.failure(
+          'Bàn đang có khách hoặc đang giữ chỗ, không thể tạm ẩn.',
+        );
+      }
+
+      if (isActive) {
+        final openOrders = await _db
+            .from('Orders')
+            .select('OrderId')
+            .eq('TableId', tableId)
+            .eq('Status', 0)
+            .limit(1);
+        if ((openOrders as List).isNotEmpty) {
+          return ApiResult.failure(
+            'Bàn đang có đơn hàng mở, không thể tạm ẩn.',
+          );
+        }
+      }
+
+      final newActive = !isActive;
       await _db
           .from('DiningTables')
           .update({'IsActive': newActive})
           .eq('TableId', tableId);
-      return ApiResult.success(null);
+      return ApiResult.success(newActive);
     } catch (e) {
       return ApiResult.failure('Không thể thay đổi trạng thái bàn: $e');
+    }
+  }
+
+  Future<ApiResult<void>> deleteTable(int tableId) async {
+    try {
+      final current = await _db
+          .from('DiningTables')
+          .select('Status')
+          .eq('TableId', tableId)
+          .single();
+      final status = current['Status'] as int? ?? 0;
+      if (status != 0) {
+        return ApiResult.failure(
+          'Không thể xóa bàn đang có khách hoặc đang giữ chỗ.',
+        );
+      }
+
+      final openOrders = await _db
+          .from('Orders')
+          .select('OrderId')
+          .eq('TableId', tableId)
+          .eq('Status', 0)
+          .limit(1);
+      if ((openOrders as List).isNotEmpty) {
+        return ApiResult.failure('Bàn đang có đơn hàng mở, không thể xóa.');
+      }
+
+      final anyOrders = await _db
+          .from('Orders')
+          .select('OrderId')
+          .eq('TableId', tableId)
+          .limit(1);
+      if ((anyOrders as List).isNotEmpty) {
+        return ApiResult.failure(
+          'HAS_HISTORY:Bàn đã có lịch sử đơn hàng. Bạn có thể Tạm ẩn bàn thay vì xóa vĩnh viễn.',
+        );
+      }
+
+      final anyInvoices = await _db
+          .from('Invoices')
+          .select('InvoiceId')
+          .eq('TableId', tableId)
+          .limit(1);
+      if ((anyInvoices as List).isNotEmpty) {
+        return ApiResult.failure(
+          'HAS_HISTORY:Bàn đã có lịch sử hóa đơn. Bạn có thể Tạm ẩn bàn thay vì xóa vĩnh viễn.',
+        );
+      }
+
+      await _db.from('DiningTables').delete().eq('TableId', tableId);
+      return ApiResult.success(null);
+    } catch (e) {
+      return ApiResult.failure('Không thể xóa bàn: $e');
     }
   }
 }
