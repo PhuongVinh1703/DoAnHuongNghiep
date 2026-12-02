@@ -41,7 +41,13 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
   List<Branch> _branches = [];
   int? _selectedBranchId;
 
-  static const List<String> _zoneLabels = ['Tất cả', 'Tầng 1', 'Tầng 2', 'Sân vườn', 'VIP'];
+  static const List<String> _zoneLabels = [
+    'Tất cả',
+    'Tầng 1',
+    'Tầng 2',
+    'Sân vườn',
+    'VIP',
+  ];
   int _selectedZoneIndex = 0;
 
   Timer? _clockTimer;
@@ -53,9 +59,9 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
     _clockTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) {
         context.read<TableProvider>().loadTables(
-              branchId: _selectedBranchId,
-              showLoading: false,
-            );
+          branchId: _selectedBranchId,
+          showLoading: false,
+        );
       }
     });
   }
@@ -92,17 +98,36 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
     if (_selectedZoneIndex == 0) return true;
     final name = t.tableName.toLowerCase();
     switch (_selectedZoneIndex) {
-      case 1: return name.contains('t1') || name.contains('tầng 1') || name.contains('tang 1') || name.contains('f1');
-      case 2: return name.contains('t2') || name.contains('tầng 2') || name.contains('tang 2') || name.contains('f2');
-      case 3: return name.contains('sv') || name.contains('sân vườn') || name.contains('san vuon') || name.contains('garden');
-      case 4: return name.contains('vip');
-      default: return true;
+      case 1:
+        return name.contains('t1') ||
+            name.contains('tầng 1') ||
+            name.contains('tang 1') ||
+            name.contains('f1');
+      case 2:
+        return name.contains('t2') ||
+            name.contains('tầng 2') ||
+            name.contains('tang 2') ||
+            name.contains('f2');
+      case 3:
+        return name.contains('sv') ||
+            name.contains('sân vườn') ||
+            name.contains('san vuon') ||
+            name.contains('garden');
+      case 4:
+        return name.contains('vip');
+      default:
+        return true;
     }
   }
 
   Widget _buildBranchFilter() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(AppTheme.marginMobile, 0, AppTheme.marginMobile, 8),
+      margin: const EdgeInsets.fromLTRB(
+        AppTheme.marginMobile,
+        0,
+        AppTheme.marginMobile,
+        8,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       decoration: AppTheme.cardDecoration(
         color: AppColors.surfaceContainerLowest,
@@ -119,10 +144,15 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
                 isExpanded: true,
                 hint: const Text('Chọn chi nhánh'),
                 items: _branches
-                    .map((b) => DropdownMenuItem<int?>(
-                          value: b.branchId,
-                          child: Text(b.name, style: const TextStyle(fontSize: 14)),
-                        ))
+                    .map(
+                      (b) => DropdownMenuItem<int?>(
+                        value: b.branchId,
+                        child: Text(
+                          b.name,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    )
                     .toList(),
                 onChanged: (val) {
                   AppHaptics.selection();
@@ -155,12 +185,19 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppColors.primary : AppColors.surfaceContainerLowest,
+                  color: isSelected
+                      ? AppColors.primary
+                      : AppColors.surfaceContainerLowest,
                   borderRadius: BorderRadius.circular(AppTheme.radiusFull),
                   border: Border.all(
-                    color: isSelected ? AppColors.primary : AppColors.outlineVariant,
+                    color: isSelected
+                        ? AppColors.primary
+                        : AppColors.outlineVariant,
                   ),
                   boxShadow: isSelected ? AppTheme.shadowLevel2 : [],
                 ),
@@ -169,7 +206,9 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: isSelected ? Colors.white : AppColors.onSurfaceVariant,
+                    color: isSelected
+                        ? Colors.white
+                        : AppColors.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -206,13 +245,17 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
               selectedColor: AppColors.primary.withAlpha(25),
               checkmarkColor: AppColors.primary,
               labelStyle: TextStyle(
-                color: isSelected ? AppColors.primary : AppColors.onSurfaceVariant,
+                color: isSelected
+                    ? AppColors.primary
+                    : AppColors.onSurfaceVariant,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                 fontSize: 13,
               ),
               backgroundColor: AppColors.surfaceContainerLowest,
               side: BorderSide(
-                color: isSelected ? AppColors.primary : AppColors.outlineVariant,
+                color: isSelected
+                    ? AppColors.primary
+                    : AppColors.outlineVariant,
               ),
               shape: const StadiumBorder(),
               visualDensity: VisualDensity.compact,
@@ -248,22 +291,21 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
         }).toList();
 
         final availableCount = all.where((t) => t.status == 0).length;
-        final occupiedCount  = all.where((t) => t.status == 1).length;
-        final reservedCount  = all.where((t) => t.status == 2).length;
+        final occupiedCount = all.where((t) => t.status == 1).length;
+        final reservedCount = all.where((t) => t.status == 2).length;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 8),
 
-            if (_isOwner) ...[
-              _buildBranchFilter(),
-              const SizedBox(height: 8),
-            ],
+            if (_isOwner) ...[_buildBranchFilter(), const SizedBox(height: 8)],
 
             // ─── Header Stats ────────────────────────────────
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppTheme.marginMobile),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.marginMobile,
+              ),
               child: Row(
                 children: [
                   _StatBadge(
@@ -302,12 +344,23 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.wifi_off_rounded, size: 48, color: AppColors.onSurfaceVariant.withAlpha(100)),
+                          Icon(
+                            Icons.wifi_off_rounded,
+                            size: 48,
+                            color: AppColors.onSurfaceVariant.withAlpha(100),
+                          ),
                           const SizedBox(height: 12),
-                          Text(provider.errorMessage!, style: const TextStyle(color: AppColors.onSurfaceVariant)),
+                          Text(
+                            provider.errorMessage!,
+                            style: const TextStyle(
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
                           const SizedBox(height: 16),
                           TextButton.icon(
-                            onPressed: () => context.read<TableProvider>().loadTables(branchId: _selectedBranchId),
+                            onPressed: () => context
+                                .read<TableProvider>()
+                                .loadTables(branchId: _selectedBranchId),
                             icon: const Icon(Icons.refresh_rounded),
                             label: const Text('Thử lại'),
                           ),
@@ -315,48 +368,58 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
                       ),
                     )
                   : displayTables.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.table_restaurant_rounded, size: 52, color: AppColors.outlineVariant),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Không có bàn nào',
-                                style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 15),
-                              ),
-                            ],
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.table_restaurant_rounded,
+                            size: 52,
+                            color: AppColors.outlineVariant,
                           ),
-                        )
-                      : RefreshIndicator(
-                          color: AppColors.primary,
-                          onRefresh: () => context
-                              .read<TableProvider>()
-                              .loadTables(branchId: _selectedBranchId),
-                          child: GridView.builder(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppTheme.marginMobile,
-                              0,
-                              AppTheme.marginMobile,
-                              AppTheme.marginMobile,
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Không có bàn nào',
+                            style: TextStyle(
+                              color: AppColors.onSurfaceVariant,
+                              fontSize: 15,
                             ),
-                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          ),
+                        ],
+                      ),
+                    )
+                  : RefreshIndicator(
+                      color: AppColors.primary,
+                      onRefresh: () => context.read<TableProvider>().loadTables(
+                        branchId: _selectedBranchId,
+                      ),
+                      child: GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppTheme.marginMobile,
+                          0,
+                          AppTheme.marginMobile,
+                          AppTheme.marginMobile,
+                        ),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
                               crossAxisCount: 2,
                               childAspectRatio: 0.88,
                               crossAxisSpacing: AppTheme.gutterCard,
                               mainAxisSpacing: AppTheme.gutterCard,
                             ),
-                            itemCount: displayTables.length,
-                            itemBuilder: (context, index) {
-                              final t = displayTables[index];
-                              return _SmartTableCard(
-                                table: t,
-                                reservation: provider.getReservationForTable(t.tableId),
-                                branchId: _selectedBranchId,
-                              );
-                            },
-                          ),
-                        ),
+                        itemCount: displayTables.length,
+                        itemBuilder: (context, index) {
+                          final t = displayTables[index];
+                          return _SmartTableCard(
+                            table: t,
+                            reservation: provider.getReservationForTable(
+                              t.tableId,
+                            ),
+                            branchId: _selectedBranchId,
+                          );
+                        },
+                      ),
+                    ),
             ),
           ],
         );
@@ -370,7 +433,11 @@ class _StatBadge extends StatelessWidget {
   final String label;
   final Color color;
 
-  const _StatBadge({required this.count, required this.label, required this.color});
+  const _StatBadge({
+    required this.count,
+    required this.label,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -387,11 +454,19 @@ class _StatBadge extends StatelessWidget {
           children: [
             Text(
               '$count',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: color),
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
             ),
             Text(
               label,
-              style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w500),
+              style: TextStyle(
+                fontSize: 11,
+                color: color,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -406,11 +481,7 @@ class _SmartTableCard extends StatelessWidget {
   final Reservation? reservation;
   final int? branchId;
 
-  const _SmartTableCard({
-    required this.table,
-    this.reservation,
-    this.branchId,
-  });
+  const _SmartTableCard({required this.table, this.reservation, this.branchId});
 
   Duration? _fakeSeatingDuration() {
     if (table.status != 1) return null;
@@ -459,14 +530,17 @@ class _SmartTableCard extends StatelessWidget {
     final statusType = status == 1
         ? StatusType.occupied
         : status == 2
-            ? StatusType.reserved
-            : StatusType.available;
+        ? StatusType.reserved
+        : StatusType.available;
 
     final seatingDuration = _fakeSeatingDuration();
     final res = reservation;
-    final int? minsUntilRes = res?.reservedAt.difference(DateTime.now()).inMinutes;
+    final int? minsUntilRes = res?.reservedAt
+        .difference(DateTime.now())
+        .inMinutes;
     final bool isOverdueRes = minsUntilRes != null && minsUntilRes < -15;
-    final bool showUpcomingWarning = res != null && minsUntilRes != null && minsUntilRes <= 120;
+    final bool showUpcomingWarning =
+        res != null && minsUntilRes != null && minsUntilRes <= 120;
 
     return GestureDetector(
       onTap: () async {
@@ -479,165 +553,204 @@ class _SmartTableCard extends StatelessWidget {
           color: AppColors.surfaceContainerLowest,
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           border: Border.all(color: borderColor, width: status == 1 ? 1.5 : 1),
-          boxShadow: status == 1 ? AppTheme.shadowLevel2 : AppTheme.shadowLevel1,
+          boxShadow: status == 1
+              ? AppTheme.shadowLevel2
+              : AppTheme.shadowLevel1,
         ),
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: bgColor,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(statusIcon, size: 16, color: fgColor),
-                  ),
-                  StatusChip(label: statusStr, type: statusType),
-                ],
-              ),
-
-              const Spacer(),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      table.tableName,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (table.branchId != null && branchId == null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withAlpha(25),
-                        borderRadius: BorderRadius.circular(6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: bgColor,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(statusIcon, size: 16, color: fgColor),
                       ),
-                      child: Text(
-                        'CN ${table.branchId}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w700,
+                      StatusChip(label: statusStr, type: statusType),
+                    ],
+                  ),
+
+                  const Spacer(),
+
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          table.tableName,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    ),
-                ],
-              ),
-
-              const SizedBox(height: 4),
-
-              Row(
-                children: [
-                  const Icon(Icons.people_outline_rounded, size: 13, color: AppColors.onSurfaceVariant),
-                  const SizedBox(width: 3),
-                  Text(
-                    '${table.capacity}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
-                  ),
-                  if (seatingDuration != null) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _timerColor(seatingDuration).withAlpha(20),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.timer_outlined, size: 11, color: _timerColor(seatingDuration)),
-                          const SizedBox(width: 3),
-                          Text(
-                            _formatDuration(seatingDuration),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: _timerColor(seatingDuration),
+                      if (table.branchId != null && branchId == null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withAlpha(25),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'CN ${table.branchId}',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                        ],
+                        ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 4),
+
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.people_outline_rounded,
+                        size: 13,
+                        color: AppColors.onSurfaceVariant,
                       ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${table.capacity}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                      if (seatingDuration != null) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _timerColor(seatingDuration).withAlpha(20),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.timer_outlined,
+                                size: 11,
+                                color: _timerColor(seatingDuration),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                _formatDuration(seatingDuration),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: _timerColor(seatingDuration),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+
+                  // Cảnh báo lịch đặt bàn sắp tới hoặc quá giờ giữ bàn (15 phút)
+                  if (showUpcomingWarning) ...[
+                    const SizedBox(height: 5),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isOverdueRes
+                            ? Colors.red.withAlpha(22)
+                            : const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        isOverdueRes
+                            ? '⚠️ Quá hẹn ${-minsUntilRes}p (${res.customerName})'
+                            : '⏰ Đặt ${DateFormat('HH:mm').format(res.reservedAt)} (${res.guestCount} khách)',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: isOverdueRes
+                              ? Colors.red[800]
+                              : const Color(0xFFB45309),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ] else if (status == 1) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.receipt_long_rounded,
+                          size: 11,
+                          color: AppColors.primary.withAlpha(180),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            'Chạm để xem món đã gọi',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: AppColors.primary.withAlpha(180),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else if (status == 2) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.event_available_rounded,
+                          size: 11,
+                          color: Colors.amber[900],
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            'Chạm để đón khách / hủy giữ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.amber[900],
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ],
-              ),
-
-              // Cảnh báo lịch đặt bàn sắp tới hoặc quá giờ giữ bàn (15 phút)
-              if (showUpcomingWarning) ...[
-                const SizedBox(height: 5),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isOverdueRes
-                        ? Colors.red.withAlpha(22)
-                        : const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    isOverdueRes
-                        ? '⚠️ Quá hẹn ${-minsUntilRes}p (${res.customerName})'
-                        : '⏰ Đặt ${DateFormat('HH:mm').format(res.reservedAt)} (${res.guestCount} khách)',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: isOverdueRes ? Colors.red[800] : const Color(0xFFB45309),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ] else if (status == 1) ...[
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Icon(Icons.receipt_long_rounded, size: 11, color: AppColors.primary.withAlpha(180)),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        'Chạm để xem món đã gọi',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.primary.withAlpha(180),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ] else if (status == 2) ...[
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Icon(Icons.event_available_rounded, size: 11, color: Colors.amber[900]),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        'Chạm để đón khách / hủy giữ',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: Colors.amber[900],
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -649,17 +762,38 @@ class _SmartTableCard extends StatelessWidget {
   /// - Nếu bàn Trống (Status = 0): Mở bàn & chuyển thẳng vào màn hình Thực đơn chọn món (MenuOrderScreen).
   /// - Nếu bàn Đang có khách (Status = 1): Mở BottomSheet "Chi tiết các món bàn đang dùng" để xem tiến độ Bếp,
   ///   có nút [➕ Gọi thêm / Sửa món] và nút [💳 Báo quầy tính tiền] (hoặc [Thanh toán] nếu là Thu ngân).
-  Future<void> _handleTableTap(BuildContext context, AppLocalizations l10n) async {
+  OverlayEntry _pushOrderLoadingOverlay(BuildContext context) {
+    final entry = OverlayEntry(
+      builder: (_) => const ColoredBox(
+        color: Color(0x66000000),
+        child: Center(
+          child: CircularProgressIndicator(color: AppColors.primary),
+        ),
+      ),
+    );
+    Overlay.of(context, rootOverlay: true).insert(entry);
+    return entry;
+  }
+
+  void _removeOrderLoadingOverlay(OverlayEntry entry) {
+    entry.remove();
+    entry.dispose();
+  }
+
+  Future<void> _handleTableTap(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) async {
     final orderProvider = context.read<OrderProvider>();
-    final authService   = context.read<AuthService>();
+    final authService = context.read<AuthService>();
     final tableProvider = context.read<TableProvider>();
 
     final accountId = authService.currentUser?.accountId;
-    final userRole  = authService.currentUser?.role ?? AppConstants.roleStaff;
+    final userRole = authService.currentUser?.role ?? AppConstants.roleStaff;
     if (accountId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng đăng nhập lại')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Vui lòng đăng nhập lại')));
       return;
     }
 
@@ -676,14 +810,18 @@ class _SmartTableCard extends StatelessWidget {
             Navigator.pop(sheetCtx);
             await TableService().updateStatus(table.tableId, 0);
             if (reservation != null) {
-              await ReservationService().cancelReservation(reservation!.reservationId);
+              await ReservationService().cancelReservation(
+                reservation!.reservationId,
+              );
             }
             if (context.mounted) {
               tableProvider.updateTableStatus(table.tableId, 0);
               tableProvider.loadTables(branchId: branchId, showLoading: false);
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text('Đã giải phóng ${table.tableName} về trạng thái Trống!'),
+                  content: Text(
+                    'Đã giải phóng ${table.tableName} về trạng thái Trống!',
+                  ),
                   backgroundColor: AppColors.primary,
                 ),
               );
@@ -706,7 +844,9 @@ class _SmartTableCard extends StatelessWidget {
 
     // 2. Nếu bàn Trống (0) nhưng có lịch đặt sắp diễn ra trong vòng 90 phút tới -> Cảnh báo xác nhận trước khi xếp khách vãng lai
     if (table.status == 0 && reservation != null) {
-      final minsUntil = reservation!.reservedAt.difference(DateTime.now()).inMinutes;
+      final minsUntil = reservation!.reservedAt
+          .difference(DateTime.now())
+          .inMinutes;
       if (minsUntil > 0 && minsUntil <= 90) {
         final proceed = await showDialog<bool>(
           context: context,
@@ -744,24 +884,49 @@ class _SmartTableCard extends StatelessWidget {
     }
 
     // 3. Luồng mở bàn trống bình thường hoặc xem bàn đang ăn (Status = 1)
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(
-        child: CircularProgressIndicator(color: AppColors.primary),
-      ),
-    );
+    final loadingOverlay = _pushOrderLoadingOverlay(context);
 
+    final requestId = orderProvider.beginOpenOrderRequest();
+    var staleRequest = false;
+    var failedToLoadOrder = false;
     try {
-      await orderProvider.fetchOpenOrderForTable(table.tableId);
-      if (orderProvider.currentOrder == null) {
-        await orderProvider.createOrder(table.tableId, accountId);
+      final fetchCompleted = await orderProvider.fetchOpenOrderForTable(
+        table.tableId,
+        requestId: requestId,
+      );
+      staleRequest = !fetchCompleted;
+      failedToLoadOrder = orderProvider.error.isNotEmpty;
+      if (!staleRequest &&
+          !failedToLoadOrder &&
+          orderProvider.currentOrder == null &&
+          table.status == 0) {
+        await orderProvider.createOrder(
+          table.tableId,
+          accountId,
+          requestId: requestId,
+        );
+        staleRequest = requestId != orderProvider.openOrderRequestId;
+        failedToLoadOrder = orderProvider.error.isNotEmpty;
+      } else if (!staleRequest &&
+          !failedToLoadOrder &&
+          orderProvider.currentOrder == null &&
+          table.status == 1) {
+        orderProvider.setOrderError(
+          'Bàn đang báo có khách nhưng không tìm thấy đơn mở. Hãy làm mới danh sách hoặc kiểm tra dữ liệu đơn hàng.',
+        );
+        failedToLoadOrder = true;
       }
     } finally {
-      if (context.mounted) Navigator.pop(context);
+      _removeOrderLoadingOverlay(loadingOverlay);
     }
 
-    if (!context.mounted) return;
+    if (!context.mounted || staleRequest) return;
+    if (failedToLoadOrder) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(orderProvider.error)));
+      return;
+    }
 
     final currentOrder = orderProvider.currentOrder;
     if (currentOrder != null) {
@@ -769,12 +934,22 @@ class _SmartTableCard extends StatelessWidget {
         tableProvider.updateTableStatus(table.tableId, 1);
       }
 
+      if (table.status == 1 && currentOrder.items.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Bàn đang có đơn mở nhưng chưa có món. Hãy chọn món để tiếp tục.',
+            ),
+          ),
+        );
+      }
+
       if (table.status == 1 && currentOrder.items.isNotEmpty) {
         await showModalBottomSheet(
           context: context,
           isScrollControlled: true,
           backgroundColor: Colors.transparent,
-          builder: (sheetCtx) => _TableOrderSummarySheet(
+          builder: (sheetCtx) => TableOrderSummarySheet(
             table: table,
             order: currentOrder,
             userRole: userRole,
@@ -797,7 +972,9 @@ class _SmartTableCard extends StatelessWidget {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('💳 Đã báo Quầy Thu ngân tính tiền cho ${table.tableName}!'),
+                      content: Text(
+                        '💳 Đã báo Quầy Thu ngân tính tiền cho ${table.tableName}!',
+                      ),
                       backgroundColor: AppColors.primary,
                     ),
                   );
@@ -847,19 +1024,16 @@ class _SmartTableCard extends StatelessWidget {
     required int accountId,
     Reservation? reservationToCheckIn,
   }) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(
-        child: CircularProgressIndicator(color: AppColors.primary),
-      ),
-    );
+    final loadingOverlay = _pushOrderLoadingOverlay(context);
 
-    final String? initialNote = (reservationToCheckIn != null &&
+    final requestId = orderProvider.beginOpenOrderRequest();
+    final String? initialNote =
+        (reservationToCheckIn != null &&
             reservationToCheckIn.customerPhone.trim().isNotEmpty)
         ? AiTracker.formatCustomerPhoneTag(reservationToCheckIn.customerPhone)
         : null;
 
+    var failedToLoadOrder = false;
     try {
       // Đánh dấu phiếu đặt bàn đã nhận bàn ([SEATED])
       if (reservationToCheckIn != null) {
@@ -870,14 +1044,23 @@ class _SmartTableCard extends StatelessWidget {
         );
       }
 
-      await orderProvider.fetchOpenOrderForTable(table.tableId);
-      if (orderProvider.currentOrder == null) {
+      final fetchCompleted = await orderProvider.fetchOpenOrderForTable(
+        table.tableId,
+        requestId: requestId,
+      );
+      if (!fetchCompleted) return;
+      failedToLoadOrder = orderProvider.error.isNotEmpty;
+      if (!failedToLoadOrder && orderProvider.currentOrder == null) {
         await orderProvider.createOrder(
           table.tableId,
           accountId,
           note: initialNote,
+          requestId: requestId,
         );
-      } else if (initialNote != null && initialNote.isNotEmpty) {
+        failedToLoadOrder = orderProvider.error.isNotEmpty;
+      } else if (!failedToLoadOrder &&
+          initialNote != null &&
+          initialNote.isNotEmpty) {
         // Nếu bàn đã có order nháp, gắn thêm SĐT khách vào note
         final updatedNote = AiTracker.buildUpdatedNote(
           currentNote: orderProvider.currentOrder!.note,
@@ -888,13 +1071,25 @@ class _SmartTableCard extends StatelessWidget {
           orderProvider.currentOrder!.orderId,
           updatedNote,
         );
-        await orderProvider.fetchOpenOrderForTable(table.tableId);
+        final refetchCompleted = await orderProvider.fetchOpenOrderForTable(
+          table.tableId,
+          requestId: requestId,
+        );
+        if (!refetchCompleted) return;
       }
     } finally {
-      if (context.mounted) Navigator.pop(context);
+      _removeOrderLoadingOverlay(loadingOverlay);
     }
 
-    if (!context.mounted) return;
+    if (!context.mounted || requestId != orderProvider.openOrderRequestId) {
+      return;
+    }
+    if (failedToLoadOrder) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(orderProvider.error)));
+      return;
+    }
     if (orderProvider.currentOrder != null) {
       tableProvider.updateTableStatus(table.tableId, 1);
       await Navigator.push(
@@ -976,11 +1171,17 @@ class _ReservedTableActionSheet extends StatelessWidget {
                     children: [
                       Text(
                         '${table.tableName} — Đang giữ chỗ',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       Text(
                         'Sức chứa tiêu chuẩn: ${table.capacity} khách',
-                        style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -1005,12 +1206,20 @@ class _ReservedTableActionSheet extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded, color: Colors.red[700], size: 18),
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: Colors.red[700],
+                        size: 18,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Đã quá giờ hẹn ${-minsUntil} phút (Quy định giữ bàn tối đa 15 phút). Bạn có thể liên hệ SĐT khách hoặc giải phóng bàn.',
-                          style: TextStyle(fontSize: 12, color: Colors.red[800], fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.red[800],
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -1027,10 +1236,18 @@ class _ReservedTableActionSheet extends StatelessWidget {
                 DateFormat('HH:mm — dd/MM/yyyy').format(r.reservedAt),
               ),
               const SizedBox(height: 8),
-              _infoRow(Icons.groups_rounded, 'Số lượng khách:', '${r.guestCount} người'),
+              _infoRow(
+                Icons.groups_rounded,
+                'Số lượng khách:',
+                '${r.guestCount} người',
+              ),
               if (r.note != null && r.note!.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),
-                _infoRow(Icons.sticky_note_2_rounded, 'Yêu cầu của khách:', r.note!),
+                _infoRow(
+                  Icons.sticky_note_2_rounded,
+                  'Yêu cầu của khách:',
+                  r.note!,
+                ),
               ],
               if (internalTask != null && internalTask.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -1047,7 +1264,11 @@ class _ReservedTableActionSheet extends StatelessWidget {
                     children: [
                       const Row(
                         children: [
-                          Icon(Icons.assignment_ind_rounded, size: 15, color: AppColors.primary),
+                          Icon(
+                            Icons.assignment_ind_rounded,
+                            size: 15,
+                            color: AppColors.primary,
+                          ),
                           SizedBox(width: 6),
                           Text(
                             'CHỈ DẪN NỘI BỘ TỪ QUẢN LÝ',
@@ -1062,7 +1283,10 @@ class _ReservedTableActionSheet extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         internalTask,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
@@ -1071,12 +1295,19 @@ class _ReservedTableActionSheet extends StatelessWidget {
               const SizedBox(height: 8),
               const Text(
                 '💡 Khi bấm "Khách nhận bàn", hệ thống tự động gắn SĐT khách vào đơn hàng để tích điểm tại Quầy Thu ngân.',
-                style: TextStyle(fontSize: 11, color: Colors.grey, fontStyle: FontStyle.italic),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey,
+                  fontStyle: FontStyle.italic,
+                ),
               ),
             ] else ...[
               const Text(
                 'Bàn này đang được đánh dấu Giữ chỗ trước. Bạn muốn mở bàn đón khách hay giải phóng bàn về trạng thái Trống?',
-                style: TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.onSurfaceVariant,
+                ),
               ),
             ],
 
@@ -1091,11 +1322,17 @@ class _ReservedTableActionSheet extends StatelessWidget {
                     label: const Text(
                       'Khách không đến\n(Giải phóng bàn)',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.error,
-                      side: const BorderSide(color: AppColors.error, width: 1.4),
+                      side: const BorderSide(
+                        color: AppColors.error,
+                        width: 1.4,
+                      ),
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -1111,7 +1348,10 @@ class _ReservedTableActionSheet extends StatelessWidget {
                     label: const Text(
                       'Khách nhận bàn\n(Mở bàn gọi món)',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
@@ -1140,7 +1380,10 @@ class _ReservedTableActionSheet extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           label,
-          style: const TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant),
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppColors.onSurfaceVariant,
+          ),
         ),
         const SizedBox(width: 6),
         Expanded(
@@ -1155,14 +1398,14 @@ class _ReservedTableActionSheet extends StatelessWidget {
 }
 
 // ─── Bảng Xem Chi Tiết Món Đã Gọi Của Bàn (Chuẩn POS Nhà Hàng) ──
-class _TableOrderSummarySheet extends StatelessWidget {
+class TableOrderSummarySheet extends StatelessWidget {
   final DiningTable table;
   final OrderModel order;
   final int userRole;
   final VoidCallback onAddMoreItems;
   final VoidCallback onRequestBillOrCheckout;
 
-  const _TableOrderSummarySheet({
+  const TableOrderSummarySheet({
     required this.table,
     required this.order,
     required this.userRole,
@@ -1172,7 +1415,9 @@ class _TableOrderSummarySheet extends StatelessWidget {
 
   String _fmtCurrency(double amount) {
     final f = amount.toInt().toString().replaceAllMapped(
-        RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.');
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
     return '${f}đ';
   }
 
@@ -1212,64 +1457,84 @@ class _TableOrderSummarySheet extends StatelessWidget {
 
             // ── Header thông tin bàn & đơn ──
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withAlpha(20),
-                        borderRadius: BorderRadius.circular(12),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withAlpha(20),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.table_restaurant_rounded,
+                          color: AppColors.primary,
+                          size: 22,
+                        ),
                       ),
-                      child: const Icon(Icons.table_restaurant_rounded,
-                          color: AppColors.primary, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              table.tableName,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceContainerHigh,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'Đơn #${order.orderId}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    table.tableName,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'Đơn #${order.orderId}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Mở lúc ${order.openedAt.hour.toString().padLeft(2, '0')}:${order.openedAt.minute.toString().padLeft(2, '0')} · $totalQty phần${linkedPhone != null ? ' · KH: $linkedPhone' : ''}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.onSurfaceVariant,
                               ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Mở lúc ${order.openedAt.hour.toString().padLeft(2, '0')}:${order.openedAt.minute.toString().padLeft(2, '0')} · $totalQty phần${linkedPhone != null ? ' · KH: $linkedPhone' : ''}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
-                if (isBillReq)
+                if (isBillReq) ...[
+                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.amber[700],
                       borderRadius: BorderRadius.circular(8),
@@ -1283,6 +1548,7 @@ class _TableOrderSummarySheet extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
 
@@ -1316,7 +1582,10 @@ class _TableOrderSummarySheet extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.primary.withAlpha(18),
                           borderRadius: BorderRadius.circular(6),
@@ -1356,7 +1625,10 @@ class _TableOrderSummarySheet extends StatelessWidget {
                               ),
                             const SizedBox(height: 4),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: isDone
                                     ? const Color(0xFFDCFCE7)
@@ -1364,7 +1636,9 @@ class _TableOrderSummarySheet extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
-                                isDone ? '✅ Bếp đã lên món' : '⏳ Bếp đang chế biến',
+                                isDone
+                                    ? '✅ Bếp đã lên món'
+                                    : '⏳ Bếp đang chế biến',
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
@@ -1398,9 +1672,14 @@ class _TableOrderSummarySheet extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Tạm tính (chưa VAT):',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                Expanded(
+                  child: Text(
+                    'Tạm tính (chưa VAT):',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
                 Text(
                   _fmtCurrency(order.subtotal),
@@ -1420,14 +1699,25 @@ class _TableOrderSummarySheet extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: onAddMoreItems,
-                    icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                    icon: const Icon(
+                      Icons.add_circle_outline_rounded,
+                      size: 18,
+                    ),
                     label: const Text(
-                      'Gọi thêm / Sửa món',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      'Gọi thêm món',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.primary,
-                      side: const BorderSide(color: AppColors.primary, width: 1.5),
+                      side: const BorderSide(
+                        color: AppColors.primary,
+                        width: 1.5,
+                      ),
                       padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -1446,8 +1736,13 @@ class _TableOrderSummarySheet extends StatelessWidget {
                       size: 18,
                     ),
                     label: Text(
-                      isStaff ? 'Báo quầy tính tiền' : 'Thanh toán ngay',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      isStaff ? 'Báo tính tiền' : 'Thanh toán ngay',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,

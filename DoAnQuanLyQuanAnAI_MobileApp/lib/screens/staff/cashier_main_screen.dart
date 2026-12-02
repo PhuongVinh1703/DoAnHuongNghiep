@@ -185,13 +185,13 @@ class _CashierMainScreenState extends State<CashierMainScreen> {
           children: [
             Row(
               children: [
-                Text(
+                Flexible(child: Text(
                   AppConstants.appName,
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
                       ?.copyWith(fontWeight: FontWeight.w700),
-                ),
+                 maxLines: 1, overflow: TextOverflow.ellipsis )),
                 const SizedBox(width: 8),
                 Container(
                   padding:

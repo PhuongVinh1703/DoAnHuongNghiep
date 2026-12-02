@@ -335,7 +335,9 @@ class _StaffManagementScreenState extends State<StaffManagementScreen> {
           children: [
             Icon(Icons.delete_forever_rounded, color: AppColors.error),
             SizedBox(width: 8),
-            Text('Xóa tài khoản nhân viên', style: TextStyle(fontSize: 17)),
+            Expanded(
+              child: Text('Xóa tài khoản nhân viên', style: TextStyle(fontSize: 17)),
+            ),
           ],
         ),
         content: Text(
@@ -1112,17 +1114,17 @@ class _StaffCard extends StatelessWidget {
             children: [
               Icon(Icons.badge_outlined, size: 14, color: roleColor),
               const SizedBox(width: 4),
-              Text(
+              Flexible(child: Text(
                 roleLabel,
                 style: TextStyle(fontSize: 12, color: roleColor, fontWeight: FontWeight.w600),
-              ),
+               maxLines: 1, overflow: TextOverflow.ellipsis)),
               const SizedBox(width: 10),
               Icon(Icons.phone_outlined, size: 14, color: AppColors.onSurfaceVariant),
               const SizedBox(width: 4),
-              Text(
+              Flexible(child: Text(
                 phone.isNotEmpty ? phone : '—',
                 style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
-              ),
+               maxLines: 1, overflow: TextOverflow.ellipsis)),
               const SizedBox(width: 10),
               Icon(Icons.store_outlined, size: 14, color: AppColors.onSurfaceVariant),
               const SizedBox(width: 4),

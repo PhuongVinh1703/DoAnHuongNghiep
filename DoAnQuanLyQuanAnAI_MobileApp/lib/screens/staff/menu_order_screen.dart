@@ -98,13 +98,13 @@ class _MenuOrderScreenState extends State<MenuOrderScreen>
                 const Icon(Icons.table_restaurant_rounded,
                     size: 12, color: AppColors.primary),
                 const SizedBox(width: 4),
-                Text(
+                Flexible(child: Text(
                   widget.tableName,
                   style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                       color: AppColors.primary),
-                ),
+                 maxLines: 1, overflow: TextOverflow.ellipsis)),
               ],
             ),
           ],

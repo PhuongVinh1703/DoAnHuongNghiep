@@ -17,13 +17,7 @@ import 'package:doanquanlyquananai_mobileapp/services/branch_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/auth_service.dart';
 import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
 
-enum OrderFilterType {
-  all,
-  open,
-  billReq,
-  paid,
-  cancelled,
-}
+enum OrderFilterType { all, open, billReq, paid, cancelled }
 
 class StaffOrderScreen extends StatefulWidget {
   final bool isCashierMode;
@@ -139,12 +133,23 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
           (b) => b.branchId == _selectedBranchId,
           orElse: () => _branches.isNotEmpty
               ? _branches.first
-              : Branch(branchId: 1, name: 'Chi nhánh 1', address: '', phone: '', isActive: true),
+              : Branch(
+                  branchId: 1,
+                  name: 'Chi nhánh 1',
+                  address: '',
+                  phone: '',
+                  isActive: true,
+                ),
         )
         .name;
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(AppTheme.marginMobile, 8, AppTheme.marginMobile, 4),
+      margin: const EdgeInsets.fromLTRB(
+        AppTheme.marginMobile,
+        8,
+        AppTheme.marginMobile,
+        4,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: AppTheme.cardDecoration(
         color: AppColors.surfaceContainerLowest,
@@ -167,14 +172,19 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
                       isExpanded: true,
                       hint: const Text('Chọn chi nhánh'),
                       items: [
-                        ..._branches.map((b) => DropdownMenuItem<int?>(
-                              value: b.branchId,
-                              child: Text(
-                                b.name,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                                overflow: TextOverflow.ellipsis,
+                        ..._branches.map(
+                          (b) => DropdownMenuItem<int?>(
+                            value: b.branchId,
+                            child: Text(
+                              b.name,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
                               ),
-                            )),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
                         const DropdownMenuItem<int?>(
                           value: null,
                           child: Text(
@@ -306,10 +316,7 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
                 type: OrderFilterType.cancelled,
               ),
               const SizedBox(width: 8),
-              _buildFilterChip(
-                label: 'Tất cả',
-                type: OrderFilterType.all,
-              ),
+              _buildFilterChip(label: 'Tất cả', type: OrderFilterType.all),
             ],
           ),
         ),
@@ -321,49 +328,49 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
           child: _isLoading
               ? const CardListShimmer(count: 5, cardHeight: 130)
               : _error != null
-                  ? Center(child: Text(_error!))
-                  : displayed.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _activeFilter == OrderFilterType.billReq
-                                    ? Icons.check_circle_outline_rounded
-                                    : Icons.receipt_long_outlined,
-                                size: 54,
-                                color: Colors.grey[400],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                _activeFilter == OrderFilterType.billReq
-                                    ? 'Không có bàn nào đang chờ tính tiền!'
-                                    : 'Không có đơn hàng nào phù hợp',
-                                style: TextStyle(color: Colors.grey[600]),
-                              ),
-                            ],
-                          ),
-                        )
-                      : RefreshIndicator(
-                          onRefresh: () => _loadOrders(showLoading: true),
-                          child: ListView.separated(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppTheme.marginMobile,
-                              vertical: 8,
-                            ),
-                            itemCount: displayed.length,
-                            separatorBuilder: (context, index) =>
-                                const SizedBox(height: 12),
-                            itemBuilder: (context, index) {
-                              final order = displayed[index];
-                              return _OrderCard(
-                                order: order,
-                                isCashierMode: widget.isCashierMode,
-                                onRefresh: () => _loadOrders(showLoading: false),
-                              );
-                            },
-                          ),
-                        ),
+              ? Center(child: Text(_error!))
+              : displayed.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _activeFilter == OrderFilterType.billReq
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.receipt_long_outlined,
+                        size: 54,
+                        color: Colors.grey[400],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _activeFilter == OrderFilterType.billReq
+                            ? 'Không có bàn nào đang chờ tính tiền!'
+                            : 'Không có đơn hàng nào phù hợp',
+                        style: TextStyle(color: Colors.grey[600]),
+                      ),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () => _loadOrders(showLoading: true),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.marginMobile,
+                      vertical: 8,
+                    ),
+                    itemCount: displayed.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final order = displayed[index];
+                      return _OrderCard(
+                        order: order,
+                        isCashierMode: widget.isCashierMode,
+                        onRefresh: () => _loadOrders(showLoading: false),
+                      );
+                    },
+                  ),
+                ),
         ),
       ],
     );
@@ -388,15 +395,15 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
           color: isSelected
               ? (isHighlight ? Colors.amber[700] : AppColors.primary)
               : (isHighlight
-                  ? Colors.amber.withAlpha(30)
-                  : AppColors.surfaceContainerHigh),
+                    ? Colors.amber.withAlpha(30)
+                    : AppColors.surfaceContainerHigh),
           borderRadius: BorderRadius.circular(AppTheme.radiusFull),
           border: Border.all(
             color: isSelected
                 ? (isHighlight ? Colors.amber[800]! : AppColors.primary)
                 : (isHighlight
-                    ? Colors.amber.withAlpha(120)
-                    : AppColors.outlineVariant),
+                      ? Colors.amber.withAlpha(120)
+                      : AppColors.outlineVariant),
           ),
         ),
         child: Text(
@@ -407,8 +414,8 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
             color: isSelected
                 ? Colors.white
                 : (isHighlight
-                    ? Colors.amber[900]
-                    : AppColors.onSurfaceVariant),
+                      ? Colors.amber[900]
+                      : AppColors.onSurfaceVariant),
           ),
         ),
       ),
@@ -429,9 +436,9 @@ class _OrderCard extends StatelessWidget {
 
   String _formatCurrency(double amount) {
     final formatted = amount.toInt().toString().replaceAllMapped(
-          RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]}.',
+    );
     return '$formattedđ';
   }
 
@@ -476,7 +483,7 @@ class _OrderCard extends StatelessWidget {
                   color: Colors.amber.withAlpha(60),
                   blurRadius: 8,
                   offset: const Offset(0, 2),
-                )
+                ),
               ]
             : AppTheme.shadowLevel1,
       ),
@@ -494,8 +501,8 @@ class _OrderCard extends StatelessWidget {
                     Text(
                       '#${order.orderId}',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Container(
@@ -562,10 +569,7 @@ class _OrderCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                     ],
-                    StatusChip(
-                      label: statusStr,
-                      type: statusType,
-                    ),
+                    StatusChip(label: statusStr, type: statusType),
                   ],
                 ),
               ],
@@ -602,9 +606,9 @@ class _OrderCard extends StatelessWidget {
                       child: Text(
                         '${order.items[i].itemName} x${order.items[i].quantity}',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: AppColors.onSurfaceVariant,
-                              fontSize: 13,
-                            ),
+                          color: AppColors.onSurfaceVariant,
+                          fontSize: 13,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -628,9 +632,9 @@ class _OrderCard extends StatelessWidget {
                 child: Text(
                   '... và ${order.items.length - 3} món khác',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.onSurfaceVariant,
-                        fontStyle: FontStyle.italic,
-                      ),
+                    color: AppColors.onSurfaceVariant,
+                    fontStyle: FontStyle.italic,
+                  ),
                 ),
               ),
 
@@ -642,22 +646,24 @@ class _OrderCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$itemCount món · ${order.openedAt.hour.toString().padLeft(2, '0')}:${order.openedAt.minute.toString().padLeft(2, '0')}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    Text(
-                      _formatCurrency(order.subtotal),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$itemCount món · ${order.openedAt.hour.toString().padLeft(2, '0')}:${order.openedAt.minute.toString().padLeft(2, '0')}',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    ),
-                  ],
+                      Text(
+                        _formatCurrency(order.subtotal),
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  )
                 ),
 
                 // Các nút hành động khi đơn đang mở (Status == 0)
@@ -669,16 +675,16 @@ class _OrderCard extends StatelessWidget {
                         onPressed: () async {
                           AppHaptics.light();
                           final orderProvider = context.read<OrderProvider>();
-                          await orderProvider
-                              .fetchOpenOrderForTable(order.tableId);
+                          await orderProvider.fetchOpenOrderForTable(
+                            order.tableId,
+                          );
                           if (!context.mounted) return;
                           if (orderProvider.currentOrder != null) {
                             await Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => MenuOrderScreen(
-                                  tableName: order.tableName,
-                                ),
+                                builder: (_) =>
+                                    MenuOrderScreen(tableName: order.tableName),
                               ),
                             );
                             onRefresh();
@@ -692,8 +698,9 @@ class _OrderCard extends StatelessWidget {
                             vertical: 8,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusMd),
+                            borderRadius: BorderRadius.circular(
+                              AppTheme.radiusMd,
+                            ),
                           ),
                         ),
                       ),
@@ -704,6 +711,16 @@ class _OrderCard extends StatelessWidget {
                         onPressed: () async {
                           AppHaptics.heavy();
                           final orderProvider = context.read<OrderProvider>();
+                          if (order.items.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Đơn hàng chưa có món nào, không thể thanh toán.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
                           orderProvider.setCurrentOrder(order);
                           await Navigator.push(
                             context,
@@ -725,8 +742,9 @@ class _OrderCard extends StatelessWidget {
                             vertical: 8,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusMd),
+                            borderRadius: BorderRadius.circular(
+                              AppTheme.radiusMd,
+                            ),
                           ),
                           elevation: 0,
                         ),

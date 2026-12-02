@@ -311,9 +311,11 @@ class _SimulatedPaymentSheetState extends State<SimulatedPaymentSheet> {
               ),
             ),
             const SizedBox(width: 8),
-            const Text(
-              'Nhập mật khẩu ví điện tử',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            Flexible(
+              child: const Text(
+                'Nhập mật khẩu ví điện tử',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
             ),
           ],
         ),

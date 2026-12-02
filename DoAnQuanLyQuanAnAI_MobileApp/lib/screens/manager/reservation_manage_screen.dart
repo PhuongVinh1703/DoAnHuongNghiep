@@ -381,12 +381,14 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
                             children: [
                               // ── 1. Chọn bàn giữ chỗ (Chống trùng giờ & Kiểm tra sức chứa) ──
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text(
-                                    '1. Chọn Bàn giữ chỗ (Chống trùng khung giờ)',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                  const Expanded(
+                                    child: Text(
+                                      '1. Chọn Bàn giữ chỗ (Chống trùng khung giờ)',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     'Cần >= ${r.guestCount} ghế',
                                     style: const TextStyle(
@@ -805,10 +807,10 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
             child: Row(children: [
               const Icon(Icons.table_restaurant_rounded, size: 14, color: Color(0xFF15803D)),
               const SizedBox(width: 6),
-              Text(
+              Flexible(child: Text(
                 'Bàn được xếp: $tableName',
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
-              ),
+               maxLines: 1, overflow: TextOverflow.ellipsis )),
             ]),
           ),
         if (r.note != null && r.note!.isNotEmpty) _row(Icons.note, 'Ghi chú khách: ${r.note!}'),

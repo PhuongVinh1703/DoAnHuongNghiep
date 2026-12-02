@@ -409,12 +409,12 @@ class _StaffMainScreenState extends State<StaffMainScreen> {
           children: [
             Row(
               children: [
-                Text(
+                Flexible(child: Text(
                   AppConstants.appName,
                   style: Theme.of(
                     context,
                   ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                ),
+                 maxLines: 1, overflow: TextOverflow.ellipsis )),
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -798,13 +798,15 @@ class _TaskReservationCardState extends State<TaskReservationCard> {
                           color: AppColors.primary,
                         ),
                         SizedBox(width: 6),
-                        Text(
-                          'Chuẩn bị đón tiếp & Trải nghiệm',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: AppColors.primary,
-                          ),
+                        Expanded(
+                          child: Text(
+                            'Chuẩn bị đón tiếp & Trải nghiệm',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: AppColors.primary,
+                            ),
+                          )
                         ),
                       ],
                     ),
@@ -822,13 +824,15 @@ class _TaskReservationCardState extends State<TaskReservationCard> {
                           color: AppColors.secondary,
                         ),
                         SizedBox(width: 6),
-                        Text(
-                          'Tư vấn & Chăm sóc khách hàng',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: AppColors.secondary,
-                          ),
+                        Expanded(
+                          child: Text(
+                            'Tư vấn & Chăm sóc khách hàng',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: AppColors.secondary,
+                            ),
+                          )
                         ),
                       ],
                     ),
@@ -846,13 +850,15 @@ class _TaskReservationCardState extends State<TaskReservationCard> {
                           color: Colors.blueGrey,
                         ),
                         SizedBox(width: 6),
-                        Text(
-                          'Nhiệm vụ phục vụ bàn',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: Colors.blueGrey,
-                          ),
+                        Expanded(
+                          child: Text(
+                            'Nhiệm vụ phục vụ bàn',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: Colors.blueGrey,
+                            ),
+                          )
                         ),
                       ],
                     ),

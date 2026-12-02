@@ -400,8 +400,10 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
               children: [
                 OutlinedButton.icon(
                   onPressed: _uploadingImage
@@ -410,7 +412,6 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
                   icon: const Icon(Icons.photo_library_outlined, size: 18),
                   label: const Text('Chọn ảnh từ máy'),
                 ),
-                const SizedBox(width: 10),
                 OutlinedButton.icon(
                   onPressed: _uploadingImage
                       ? null

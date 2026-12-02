@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
+import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/services/order_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/invoice_service.dart';
@@ -18,12 +19,27 @@ class OrderProvider with ChangeNotifier {
   bool _confirmClicked = false;
   DateTime? _confirmTime;
   DateTime? _tableOpenedAt;
+  int _openOrderRequestId = 0;
 
-  OrderProvider();
+  OrderProvider({
+    Future<ApiResult<OrderModel?>> Function(int tableId)? fetchOpenOrder,
+  }) : _fetchOpenOrder =
+           fetchOpenOrder ??
+           ((tableId) => OrderService().getOpenOrderByTable(tableId));
+
+  final Future<ApiResult<OrderModel?>> Function(int tableId) _fetchOpenOrder;
 
   OrderModel? get currentOrder => _currentOrder;
   bool get isLoading => _isLoading;
   String get error => _error;
+  int get openOrderRequestId => _openOrderRequestId;
+
+  int beginOpenOrderRequest() => ++_openOrderRequestId;
+
+  void setOrderError(String message) {
+    _error = message;
+    notifyListeners();
+  }
 
   void _resetCounters({bool keepVoidCount = false}) {
     _addCount = 0;
@@ -67,14 +83,21 @@ class OrderProvider with ChangeNotifier {
   }
 
   /// Lấy order hiện tại của bàn (Status = 0)
-  Future<void> fetchOpenOrderForTable(int tableId) async {
+  Future<bool> fetchOpenOrderForTable(int tableId, {int? requestId}) async {
+    final activeRequestId = requestId ?? beginOpenOrderRequest();
+    if (activeRequestId != _openOrderRequestId) return false;
     _isLoading = true;
     _error = '';
+    if (_currentOrder?.tableId != tableId) {
+      _currentOrder = null;
+      _resetCounters(keepVoidCount: false);
+    }
     notifyListeners();
 
     try {
-      final orderService = OrderService();
-      final result = await orderService.getOpenOrderByTable(tableId);
+      final result = await _fetchOpenOrder(tableId);
+      if (activeRequestId != _openOrderRequestId) return false;
+      _isLoading = false;
 
       if (result.isSuccess) {
         final fetched = result.data;
@@ -100,18 +123,31 @@ class OrderProvider with ChangeNotifier {
           _resetCounters(keepVoidCount: false);
         }
       } else {
+        _currentOrder = null;
+        _resetCounters(keepVoidCount: false);
         _error = result.error ?? 'Lỗi tải order';
       }
     } catch (e) {
+      if (activeRequestId != _openOrderRequestId) return false;
+      _isLoading = false;
+      _currentOrder = null;
+      _resetCounters(keepVoidCount: false);
       _error = ErrorHandler.formatError(e);
     }
 
     _isLoading = false;
     notifyListeners();
+    return true;
   }
 
   /// Mở bàn / Tạo Order mới
-  Future<bool> createOrder(int tableId, int accountId, {String? note}) async {
+  Future<bool> createOrder(
+    int tableId,
+    int accountId, {
+    String? note,
+    int? requestId,
+  }) async {
+    if (requestId != null && requestId != _openOrderRequestId) return false;
     try {
       final orderService = OrderService();
       final result = await orderService.createOrder(
@@ -120,6 +156,9 @@ class OrderProvider with ChangeNotifier {
         note: note,
       );
 
+      if (requestId != null && requestId != _openOrderRequestId) {
+        return false;
+      }
       if (result.isSuccess && result.data != null) {
         _resetCounters(keepVoidCount: false);
         _tableOpenedAt = DateTime.now();
@@ -132,6 +171,9 @@ class OrderProvider with ChangeNotifier {
         return false;
       }
     } catch (e) {
+      if (requestId != null && requestId != _openOrderRequestId) {
+        return false;
+      }
       _error = ErrorHandler.formatError(e);
       notifyListeners();
       return false;
@@ -243,8 +285,9 @@ class OrderProvider with ChangeNotifier {
     if (_currentOrder == null) return false;
 
     try {
-      final item = _currentOrder!.items
-          .firstWhere((i) => i.orderItemId == orderItemId);
+      final item = _currentOrder!.items.firstWhere(
+        (i) => i.orderItemId == orderItemId,
+      );
       final orderService = OrderService();
       final result = await orderService.removeItem(
         _currentOrder!.orderId,

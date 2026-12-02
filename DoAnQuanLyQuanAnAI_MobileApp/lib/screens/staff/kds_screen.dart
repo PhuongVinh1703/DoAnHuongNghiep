@@ -159,7 +159,9 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
           _isLoading = false;
         });
       } else {
-        if (!silent) setState(() => _error = result.error ?? 'Lỗi tải danh sách vé bếp');
+        if (!silent) {
+          setState(() => _error = result.error ?? 'Lỗi tải danh sách vé bếp');
+        }
         if (silent) setState(() => _isLoading = false);
       }
     } catch (e) {
@@ -225,7 +227,11 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
             SnackBar(
               content: Row(
                 children: [
-                  const Icon(Icons.soup_kitchen_rounded, color: Colors.white, size: 20),
+                  const Icon(
+                    Icons.soup_kitchen_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -237,7 +243,9 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
               ),
               backgroundColor: const Color(0xFF16A34A),
               behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
               duration: const Duration(seconds: 3),
             ),
           );
@@ -256,7 +264,10 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
     AppHaptics.success();
     setState(() {
       _readyOrders.add(orderId);
-      final currentOrder = _openOrders.firstWhere((o) => o.orderId == orderId, orElse: () => _openOrders.first);
+      final currentOrder = _openOrders.firstWhere(
+        (o) => o.orderId == orderId,
+        orElse: () => _openOrders.first,
+      );
       _doneItems.putIfAbsent(orderId, () => {});
       for (final item in currentOrder.items) {
         _doneItems[orderId]!.add(item.orderItemId);
@@ -265,12 +276,15 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
 
     try {
       final currentOrder = _openOrders.firstWhere((o) => o.orderId == orderId);
-      
+
       // Đánh dấu tất cả items là [DONE] trên database
       for (final item in currentOrder.items) {
         if (!AiTracker.isItemDone(item.note)) {
           final updatedItemNote = AiTracker.setItemDone(item.note, true);
-          await _orderService.updateOrderItemNote(item.orderItemId, updatedItemNote);
+          await _orderService.updateOrderItemNote(
+            item.orderItemId,
+            updatedItemNote,
+          );
         }
       }
 
@@ -287,14 +301,26 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+              const Icon(
+                Icons.check_circle_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
               const SizedBox(width: 8),
-              Text('Toàn bộ Đơn #$orderId đã hoàn thành — Đã báo cho Phục vụ!'),
+              Expanded(
+                child: Text(
+                  'Toàn bộ Đơn #$orderId đã hoàn thành — Đã báo cho Phục vụ!',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
           backgroundColor: const Color(0xFF16A34A),
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           duration: const Duration(seconds: 3),
         ),
       );
@@ -323,7 +349,13 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
           (b) => b.branchId == _selectedBranchId,
           orElse: () => _branches.isNotEmpty
               ? _branches.first
-              : Branch(branchId: 1, name: 'Chi nhánh 1', address: '', phone: '', isActive: true),
+              : Branch(
+                  branchId: 1,
+                  name: 'Chi nhánh 1',
+                  address: '',
+                  phone: '',
+                  isActive: true,
+                ),
         )
         .name;
 
@@ -338,11 +370,19 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
       ),
       child: Row(
         children: [
-          const Icon(Icons.storefront_rounded, color: AppColors.primary, size: 20),
+          const Icon(
+            Icons.storefront_rounded,
+            color: AppColors.primary,
+            size: 20,
+          ),
           const SizedBox(width: 8),
           const Text(
             'Khu vực bếp:',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Colors.black87),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+              color: Colors.black87,
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -353,18 +393,20 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
                       isExpanded: true,
                       hint: const Text('Chọn chi nhánh'),
                       items: [
-                        ..._branches.map((b) => DropdownMenuItem<int?>(
-                              value: b.branchId,
-                              child: Text(
-                                b.name,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.black87,
-                                ),
-                                overflow: TextOverflow.ellipsis,
+                        ..._branches.map(
+                          (b) => DropdownMenuItem<int?>(
+                            value: b.branchId,
+                            child: Text(
+                              b.name,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black87,
                               ),
-                            )),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
                         const DropdownMenuItem<int?>(
                           value: null,
                           child: Text(
@@ -402,10 +444,9 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     // Sắp xếp: Đơn đang chờ lên trước (ưu tiên đơn chờ lâu nhất), đơn đã xong ghim ở dưới
-    final pending = _openOrders
-        .where((o) => !_readyOrders.contains(o.orderId))
-        .toList()
-      ..sort((a, b) => _elapsedMinutes(b).compareTo(_elapsedMinutes(a)));
+    final pending =
+        _openOrders.where((o) => !_readyOrders.contains(o.orderId)).toList()
+          ..sort((a, b) => _elapsedMinutes(b).compareTo(_elapsedMinutes(a)));
     final ready = _openOrders
         .where((o) => _readyOrders.contains(o.orderId))
         .toList();
@@ -424,10 +465,10 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
               child: _isLoading
                   ? _buildLoadingGrid()
                   : _error.isNotEmpty
-                      ? _buildError()
-                      : sorted.isEmpty
-                          ? _buildEmpty()
-                          : _buildKanban(sorted),
+                  ? _buildError()
+                  : sorted.isEmpty
+                  ? _buildEmpty()
+                  : _buildKanban(sorted),
             ),
           ),
         ],
@@ -435,7 +476,11 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
     );
   }
 
-  PreferredSizeWidget _buildAppBar(BuildContext context, int total, int pending) {
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context,
+    int total,
+    int pending,
+  ) {
     final canPop = Navigator.canPop(context);
 
     return AppBar(
@@ -449,23 +494,32 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
               onPressed: () => Navigator.maybePop(context),
             )
           : null,
+      titleSpacing: 8,
       title: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(7),
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
               color: AppColors.primary.withAlpha(25),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.soup_kitchen_rounded, color: AppColors.primary, size: 20),
+            child: const Icon(
+              Icons.soup_kitchen_rounded,
+              color: AppColors.primary,
+              size: 18,
+            ),
           ),
-          const SizedBox(width: 10),
-          const Text(
-            'Bếp — KDS',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 18,
-              color: Colors.black87,
+          const SizedBox(width: 6),
+          const Flexible(
+            child: Text(
+              'Bếp — KDS',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+                color: Colors.black87,
+              ),
             ),
           ),
         ],
@@ -477,7 +531,7 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
             animation: _pulseCtrl,
             builder: (_, child) => Container(
               margin: const EdgeInsets.only(right: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
               decoration: BoxDecoration(
                 color: Color.lerp(
                   const Color(0xFFFEE2E2),
@@ -489,10 +543,14 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.local_fire_department_rounded, color: Color(0xFFDC2626), size: 15),
+                  const Icon(
+                    Icons.local_fire_department_rounded,
+                    color: Color(0xFFDC2626),
+                    size: 15,
+                  ),
                   const SizedBox(width: 4),
                   Text(
-                    '$pending đơn chờ',
+                    '$pending',
                     style: const TextStyle(
                       color: Color(0xFFDC2626),
                       fontSize: 12,
@@ -512,7 +570,10 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
 
         if (!canPop) ...[
           IconButton(
-            icon: const Icon(Icons.account_circle_rounded, color: Colors.black87),
+            icon: const Icon(
+              Icons.account_circle_rounded,
+              color: Colors.black87,
+            ),
             tooltip: 'Hồ sơ nhân viên bếp',
             onPressed: () {
               showModalBottomSheet(
@@ -523,10 +584,14 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
                   height: MediaQuery.of(context).size.height * 0.85,
                   decoration: const BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
                   ),
                   child: const ClipRRect(
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
                     child: ProfileScreen(),
                   ),
                 ),
@@ -540,9 +605,13 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
               final confirm = await showDialog<bool>(
                 context: context,
                 builder: (ctx) => AlertDialog(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   title: const Text('Xác nhận đăng xuất'),
-                  content: const Text('Bạn có chắc muốn đăng xuất khỏi màn hình Bếp KDS?'),
+                  content: const Text(
+                    'Bạn có chắc muốn đăng xuất khỏi màn hình Bếp KDS?',
+                  ),
                   actions: [
                     TextButton(
                       onPressed: () => Navigator.pop(ctx, false),
@@ -550,7 +619,9 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
                     ),
                     FilledButton(
                       onPressed: () => Navigator.pop(ctx, true),
-                      style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.error,
+                      ),
                       child: const Text('Đăng xuất'),
                     ),
                   ],
@@ -559,7 +630,11 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
               if (confirm == true && context.mounted) {
                 await context.read<AuthService>().logout();
                 if (context.mounted) {
-                  Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+                  Navigator.pushNamedAndRemoveUntil(
+                    context,
+                    '/login',
+                    (route) => false,
+                  );
                 }
               }
             },
@@ -611,7 +686,10 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
         border: Border.all(color: AppColors.outlineVariant.withAlpha(50)),
       ),
       child: const Center(
-        child: CircularProgressIndicator(color: AppColors.primary, strokeWidth: 2),
+        child: CircularProgressIndicator(
+          color: AppColors.primary,
+          strokeWidth: 2,
+        ),
       ),
     );
   }
@@ -623,13 +701,20 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
         children: [
           const Icon(Icons.wifi_off_rounded, color: Colors.grey, size: 60),
           const SizedBox(height: 16),
-          Text(_error, style: const TextStyle(color: Colors.black54, fontSize: 14), textAlign: TextAlign.center),
+          Text(
+            _error,
+            style: const TextStyle(color: Colors.black54, fontSize: 14),
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 20),
           ElevatedButton.icon(
             onPressed: _loadOrders,
             icon: const Icon(Icons.refresh_rounded),
             label: const Text('Thử lại'),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
           ),
         ],
       ),
@@ -647,12 +732,20 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
               color: AppColors.primary.withAlpha(20),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.restaurant_rounded, size: 56, color: AppColors.primary),
+            child: const Icon(
+              Icons.restaurant_rounded,
+              size: 56,
+              color: AppColors.primary,
+            ),
           ),
           const SizedBox(height: 16),
           const Text(
             'Hiện tại bếp đang rảnh!',
-            style: TextStyle(color: Colors.black87, fontSize: 18, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              color: Colors.black87,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 6),
           const Text(
@@ -710,20 +803,25 @@ class _KdsTicketCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeItems = order.items.where((i) => !i.isDeleted).toList();
-    final completedCount = activeItems.where((i) => doneItemIds.contains(i.orderItemId)).length;
+    final completedCount = activeItems
+        .where((i) => doneItemIds.contains(i.orderItemId))
+        .length;
 
     Color cardBorder = isReady
         ? const Color(0xFF16A34A)
         : isNew
-            ? AppColors.primary
-            : AppColors.outlineVariant.withAlpha(70);
+        ? AppColors.primary
+        : AppColors.outlineVariant.withAlpha(70);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cardBorder, width: isReady || isNew ? 1.8 : 1),
+        border: Border.all(
+          color: cardBorder,
+          width: isReady || isNew ? 1.8 : 1,
+        ),
         boxShadow: AppTheme.shadowLevel1,
       ),
       child: Column(
@@ -739,7 +837,10 @@ class _KdsTicketCard extends StatelessWidget {
               if (cleanNote.isEmpty) return const SizedBox.shrink();
               return Container(
                 margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFEF3C7),
                   borderRadius: BorderRadius.circular(8),
@@ -747,7 +848,11 @@ class _KdsTicketCard extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.sticky_note_2_outlined, color: Color(0xFFD97706), size: 15),
+                    const Icon(
+                      Icons.sticky_note_2_outlined,
+                      color: Color(0xFFD97706),
+                      size: 15,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -796,7 +901,9 @@ class _KdsTicketCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: isReady ? const Color(0xFFDCFCE7) : const Color(0xFF0F172A),
+                color: isReady
+                    ? const Color(0xFFDCFCE7)
+                    : const Color(0xFF0F172A),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
@@ -852,21 +959,32 @@ class _KdsTicketCard extends StatelessWidget {
               children: [
                 if (isNew) ...[
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.primary,
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: const Text(
                       'VÉ MỚI',
-                      style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 2),
                 ],
                 Text(
                   '${order.staffName.isNotEmpty ? order.staffName : "Phục vụ"} · ${_formatTime(order.openedAt)}',
-                  style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.w500),
+                  style: const TextStyle(
+                    color: Colors.grey,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -882,18 +1000,33 @@ class _KdsTicketCard extends StatelessWidget {
               final bgColor = isReady
                   ? const Color(0xFFDCFCE7)
                   : (isUrgent
-                      ? Color.lerp(const Color(0xFFFEE2E2), const Color(0xFFFECACA), pulseAnimation.value)!
-                      : (elapsed >= 8 ? const Color(0xFFFEF3C7) : const Color(0xFFE0F2FE)));
+                        ? Color.lerp(
+                            const Color(0xFFFEE2E2),
+                            const Color(0xFFFECACA),
+                            pulseAnimation.value,
+                          )!
+                        : (elapsed >= 8
+                              ? const Color(0xFFFEF3C7)
+                              : const Color(0xFFE0F2FE)));
               final fgColor = isReady
                   ? const Color(0xFF15803D)
-                  : (isUrgent ? const Color(0xFFB91C1C) : (elapsed >= 8 ? const Color(0xFFB45309) : const Color(0xFF0369A1)));
+                  : (isUrgent
+                        ? const Color(0xFFB91C1C)
+                        : (elapsed >= 8
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFF0369A1)));
 
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: bgColor,
                   borderRadius: BorderRadius.circular(20),
-                  border: isUrgent ? Border.all(color: const Color(0xFFEF4444), width: 1.5) : null,
+                  border: isUrgent
+                      ? Border.all(color: const Color(0xFFEF4444), width: 1.5)
+                      : null,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -901,14 +1034,22 @@ class _KdsTicketCard extends StatelessWidget {
                     Icon(
                       isReady
                           ? Icons.check_circle_rounded
-                          : (isUrgent ? Icons.local_fire_department_rounded : Icons.timer_outlined),
+                          : (isUrgent
+                                ? Icons.local_fire_department_rounded
+                                : Icons.timer_outlined),
                       color: fgColor,
                       size: 16,
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      isReady ? 'Đã xong' : (isUrgent ? 'Chờ ${elapsed}ph!' : '${elapsed}ph'),
-                      style: TextStyle(color: fgColor, fontWeight: FontWeight.w800, fontSize: 12),
+                      isReady
+                          ? 'Đã xong'
+                          : (isUrgent ? 'Chờ ${elapsed}ph!' : '${elapsed}ph'),
+                      style: TextStyle(
+                        color: fgColor,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),
@@ -921,7 +1062,9 @@ class _KdsTicketCard extends StatelessWidget {
   }
 
   Widget _buildFooter(List<OrderItem> activeItems) {
-    final doneCount = activeItems.where((i) => doneItemIds.contains(i.orderItemId)).length;
+    final doneCount = activeItems
+        .where((i) => doneItemIds.contains(i.orderItemId))
+        .length;
     final progress = activeItems.isEmpty ? 0.0 : doneCount / activeItems.length;
 
     return Padding(
@@ -932,16 +1075,24 @@ class _KdsTicketCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Tiến độ chế biến: $doneCount/${activeItems.length} món',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.black54),
+              Expanded(
+                child: Text(
+                  'Tiến độ chế biến: $doneCount/${activeItems.length} món',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black54,
+                  ),
+                ),
               ),
               Text(
                 '${(progress * 100).toInt()}%',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
-                  color: progress == 1.0 ? const Color(0xFF16A34A) : AppColors.primary,
+                  color: progress == 1.0
+                      ? const Color(0xFF16A34A)
+                      : AppColors.primary,
                 ),
               ),
             ],
@@ -971,11 +1122,22 @@ class _KdsTicketCard extends StatelessWidget {
                       onUndoReady();
                     },
                     icon: const Icon(Icons.undo_rounded, size: 18),
-                    label: const Text('Hoàn tác vé bếp', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                    label: const Text(
+                      'Hoàn tác vé bếp',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.black87,
-                      side: const BorderSide(color: Color(0xFF94A3B8), width: 1.5),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      side: const BorderSide(
+                        color: Color(0xFF94A3B8),
+                        width: 1.5,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                   ),
@@ -989,13 +1151,22 @@ class _KdsTicketCard extends StatelessWidget {
                     },
                     icon: const Icon(Icons.done_all_rounded, size: 20),
                     label: Text(
-                      allDone ? 'Xác nhận toàn bộ vé đã xong' : 'Lên toàn bộ các món & Báo Phục vụ',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                      allDone
+                          ? 'Xác nhận toàn bộ vé đã xong'
+                          : 'Lên toàn bộ các món & Báo Phục vụ',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: allDone ? const Color(0xFF16A34A) : AppColors.primary,
+                      backgroundColor: allDone
+                          ? const Color(0xFF16A34A)
+                          : AppColors.primary,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       elevation: 0,
                     ),
@@ -1043,10 +1214,14 @@ class _KdsItemRow extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: isDone ? const Color(0xFFE2E8F0) : AppColors.primary.withAlpha(25),
+                color: isDone
+                    ? const Color(0xFFE2E8F0)
+                    : AppColors.primary.withAlpha(25),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: isDone ? const Color(0xFFCBD5E1) : AppColors.primary.withAlpha(70),
+                  color: isDone
+                      ? const Color(0xFFCBD5E1)
+                      : AppColors.primary.withAlpha(70),
                 ),
               ),
               child: Text(
@@ -1076,9 +1251,15 @@ class _KdsItemRow extends StatelessWidget {
                           item.itemName,
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: isDone ? FontWeight.w500 : FontWeight.w800,
-                            color: isDone ? Colors.grey : const Color(0xFF0F172A),
-                            decoration: isDone ? TextDecoration.lineThrough : null,
+                            fontWeight: isDone
+                                ? FontWeight.w500
+                                : FontWeight.w800,
+                            color: isDone
+                                ? Colors.grey
+                                : const Color(0xFF0F172A),
+                            decoration: isDone
+                                ? TextDecoration.lineThrough
+                                : null,
                           ),
                         ),
                       ),
@@ -1087,7 +1268,10 @@ class _KdsItemRow extends StatelessWidget {
                   if (cleanItemNote.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFEF3C7),
                         borderRadius: BorderRadius.circular(6),
@@ -1096,7 +1280,11 @@ class _KdsItemRow extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.sticky_note_2_rounded, size: 13, color: Color(0xFFB45309)),
+                          const Icon(
+                            Icons.sticky_note_2_rounded,
+                            size: 13,
+                            color: Color(0xFFB45309),
+                          ),
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
@@ -1120,16 +1308,26 @@ class _KdsItemRow extends StatelessWidget {
             // NÚT BÁO LÊN MÓN RIÊNG LẺ (Chuẩn 44-48dp height)
             if (isDone) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFDCFCE7),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF86EFAC), width: 1.5),
+                  border: Border.all(
+                    color: const Color(0xFF86EFAC),
+                    width: 1.5,
+                  ),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.check_circle_rounded, color: Color(0xFF15803D), size: 18),
+                    Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFF15803D),
+                      size: 18,
+                    ),
                     SizedBox(width: 6),
                     Text(
                       'Đã lên món',
@@ -1149,12 +1347,20 @@ class _KdsItemRow extends StatelessWidget {
                   onToggleReady();
                 },
                 icon: const Icon(Icons.soup_kitchen_rounded, size: 17),
-                label: const Text('Báo lên món', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                label: const Text(
+                  'Báo lên món',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   elevation: 0,
                 ),
               ),

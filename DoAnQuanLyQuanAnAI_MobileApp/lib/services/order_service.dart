@@ -6,27 +6,43 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class OrderService {
   final _db = Supabase.instance.client;
 
-  /// Lấy order mở của bàn (Dùng order + limit(1) để tránh lỗi PGRST116 nếu bàn bị kẹt >1 đơn mở)
+  /// Chọn đơn mở gần nhất có món trước các đơn nháp rỗng và giữ món cũ
+  /// khi cột IsDeleted chưa được khai tạo (NULL được xem là chưa xóa).
+  static Map<String, dynamic>? selectOpenOrderPayload(
+    List<Map<String, dynamic>> orders,
+  ) {
+    if (orders.isEmpty) return null;
+
+    final normalizedOrders = orders.map((order) {
+      final items = (order['OrderItems'] as List? ?? [])
+          .where((item) => item is Map && item['IsDeleted'] != true)
+          .toList();
+      return <String, dynamic>{...order, 'OrderItems': items};
+    }).toList();
+
+    return normalizedOrders.firstWhere(
+      (order) => (order['OrderItems'] as List).isNotEmpty,
+      orElse: () => normalizedOrders.first,
+    );
+  }
+
+  /// Lấy đơn mở của bàn; các đơn mới nhất có món được ưu tiên hơn đơn nháp rỗng.
   Future<ApiResult<OrderModel?>> getOpenOrderByTable(int tableId) async {
     try {
       final res = await _db
           .from('Orders')
-          .select('*, OrderItems(*, MenuItems(*)), DiningTables(TableName, BranchId), Accounts(FullName)')
+          .select(
+            '*, OrderItems(*, MenuItems(*)), DiningTables(TableName, BranchId), Accounts(FullName)',
+          )
           .eq('TableId', tableId)
           .eq('Status', 0)
-          .order('OpenedAt', ascending: false)
-          .limit(1)
-          .maybeSingle();
+          .order('OpenedAt', ascending: false);
 
-      if (res == null) return ApiResult.success(null);
+      final rows = (res as List).cast<Map<String, dynamic>>();
+      final selected = selectOpenOrderPayload(rows);
+      if (selected == null) return ApiResult.success(null);
 
-      // Lọc các items chưa bị xóa
-      final items = (res['OrderItems'] as List? ?? [])
-          .where((i) => i['IsDeleted'] == false)
-          .toList();
-      res['OrderItems'] = items;
-
-      return ApiResult.success(OrderModel.fromJson(res));
+      return ApiResult.success(OrderModel.fromJson(selected));
     } catch (e) {
       return ApiResult.failure('Lỗi lấy đơn hàng mở của bàn: $e');
     }
@@ -36,13 +52,15 @@ class OrderService {
     try {
       final res = await _db
           .from('Orders')
-          .select('*, OrderItems(*, MenuItems(*)), DiningTables(TableName, BranchId), Accounts(FullName)')
+          .select(
+            '*, OrderItems(*, MenuItems(*)), DiningTables(TableName, BranchId), Accounts(FullName)',
+          )
           .eq('OrderId', orderId)
           .single();
 
-      // Lọc items chưa xóa
+      // Lọc items chưa xóa; NULL biểu thị bản ghi chưa bị xóa.
       final items = (res['OrderItems'] as List? ?? [])
-          .where((i) => i['IsDeleted'] == false)
+          .where((i) => i is Map && i['IsDeleted'] != true)
           .toList();
       res['OrderItems'] = items;
 
@@ -61,7 +79,9 @@ class OrderService {
     try {
       var query = _db
           .from('Orders')
-          .select('*, OrderItems(*, MenuItems(*)), DiningTables(TableName, BranchId), Accounts(FullName)');
+          .select(
+            '*, OrderItems(*, MenuItems(*)), DiningTables(TableName, BranchId), Accounts(FullName)',
+          );
 
       if (status != null) {
         query = query.eq('Status', status);
@@ -69,12 +89,14 @@ class OrderService {
 
       final from = (page - 1) * pageSize;
       final to = from + pageSize - 1;
-      final res = await query.order('OpenedAt', ascending: false).range(from, to);
+      final res = await query
+          .order('OpenedAt', ascending: false)
+          .range(from, to);
 
       final list = (res as List).map((e) {
-        // Lọc các items hoạt động
+        // Lọc các items hoạt động; NULL biểu thị bản ghi chưa bị xóa.
         final items = (e['OrderItems'] as List? ?? [])
-            .where((i) => i['IsDeleted'] == false)
+            .where((i) => i is Map && i['IsDeleted'] != true)
             .toList();
         e['OrderItems'] = items;
         return OrderModel.fromJson(e);
@@ -97,18 +119,25 @@ class OrderService {
   }) async {
     try {
       // 1. Tạo order mới
-      final res = await _db.from('Orders').insert({
-        'TableId': tableId,
-        'AccountId': accountId,
-        'Status': 0, // Open
-        'OpenedAt': DateTime.now().toIso8601String(),
-        'Note': note ?? '',
-      }).select('OrderId').single();
+      final res = await _db
+          .from('Orders')
+          .insert({
+            'TableId': tableId,
+            'AccountId': accountId,
+            'Status': 0, // Open
+            'OpenedAt': DateTime.now().toIso8601String(),
+            'Note': note ?? '',
+          })
+          .select('OrderId')
+          .single();
 
       final newOrderId = res['OrderId'] as int;
 
       // 2. Đồng bộ cập nhật trạng thái bàn thành Occupied (1)
-      await _db.from('DiningTables').update({'Status': 1}).eq('TableId', tableId);
+      await _db
+          .from('DiningTables')
+          .update({'Status': 1})
+          .eq('TableId', tableId);
 
       // 3. Trả về order đầy đủ thông tin
       final fullOrder = await getOrderById(newOrderId);
@@ -235,7 +264,10 @@ class OrderService {
   }
 
   /// Cập nhật ghi chú từng món ăn (chứa tag [DONE] khi bếp làm xong món)
-  Future<ApiResult<void>> updateOrderItemNote(int orderItemId, String? note) async {
+  Future<ApiResult<void>> updateOrderItemNote(
+    int orderItemId,
+    String? note,
+  ) async {
     try {
       await _db
           .from('OrderItems')
@@ -248,11 +280,12 @@ class OrderService {
   }
 
   /// Cập nhật ghi chú đơn hàng (chứa các tag AI, BILL_REQ, KDS_READY)
-  Future<ApiResult<OrderModel>> updateOrderNote(int orderId, String note) async {
+  Future<ApiResult<OrderModel>> updateOrderNote(
+    int orderId,
+    String note,
+  ) async {
     try {
-      await _db.from('Orders').update({
-        'Note': note,
-      }).eq('OrderId', orderId);
+      await _db.from('Orders').update({'Note': note}).eq('OrderId', orderId);
 
       return await getOrderById(orderId);
     } catch (e) {
@@ -271,13 +304,16 @@ class OrderService {
       final tableId = order['TableId'] as int;
 
       // 2. Cập nhật trạng thái đơn hàng thành Cancelled (2)
-      await _db.from('Orders').update({
-        'Status': 2,
-        'ClosedAt': DateTime.now().toIso8601String(),
-      }).eq('OrderId', orderId);
+      await _db
+          .from('Orders')
+          .update({'Status': 2, 'ClosedAt': DateTime.now().toIso8601String()})
+          .eq('OrderId', orderId);
 
       // 3. Giải phóng trạng thái bàn ăn (Status = 0)
-      await _db.from('DiningTables').update({'Status': 0}).eq('TableId', tableId);
+      await _db
+          .from('DiningTables')
+          .update({'Status': 0})
+          .eq('TableId', tableId);
 
       return ApiResult.success(null);
     } catch (e) {

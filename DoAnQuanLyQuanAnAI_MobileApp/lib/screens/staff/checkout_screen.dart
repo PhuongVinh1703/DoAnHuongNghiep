@@ -35,10 +35,10 @@ class CheckoutScreen extends StatefulWidget {
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
-  final _phoneCtrl   = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _voucherCtrl = TextEditingController();
   final _customerSvc = CustomerService();
-  final _invoiceSvc  = InvoiceService();
+  final _invoiceSvc = InvoiceService();
   final _discountSvc = DiscountService();
 
   int _paymentMethod = 2; // QR default
@@ -64,11 +64,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   static const double _vat = 8.0;
 
   double get _subtotal => widget.order.subtotal;
-  double get _discount => _voucher != null 
-      ? (_subtotal * _voucher!.discountAmount / 100) 
+  double get _discount => _voucher != null
+      ? (_subtotal * _voucher!.discountAmount / 100)
       : (_campaign != null ? (_subtotal * _campaign!.discountValue / 100) : 0);
   double get _vatAmount => (_subtotal - _discount) * _vat / 100;
-  double get _total => (_subtotal - _discount + _vatAmount).clamp(0, double.infinity);
+  double get _total =>
+      (_subtotal - _discount + _vatAmount).clamp(0, double.infinity);
 
   @override
   void dispose() {
@@ -88,7 +89,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       onSuccess: (c) {
         setState(() => _customer = c);
         if (c == null) {
-          AppSnackbar.showWarning(context, 'Không tìm thấy khách hàng. Có thể tạo mới.');
+          AppSnackbar.showWarning(
+            context,
+            'Không tìm thấy khách hàng. Có thể tạo mới.',
+          );
         }
       },
       onFailure: (e) => AppSnackbar.showError(context, e),
@@ -109,7 +113,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _isValidatingVoucher = false;
       });
       if (mounted) {
-        AppSnackbar.showSuccess(context, 'Áp dụng Voucher thành công! Giảm ${_voucher!.discountAmount.toInt()}%');
+        AppSnackbar.showSuccess(
+          context,
+          'Áp dụng Voucher thành công! Giảm ${_voucher!.discountAmount.toInt()}%',
+        );
       }
       return;
     }
@@ -123,7 +130,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _voucher = null;
       });
       if (mounted) {
-        AppSnackbar.showSuccess(context, 'Áp dụng Mã khuyến mãi thành công! Giảm ${_campaign!.discountValue.toInt()}%');
+        AppSnackbar.showSuccess(
+          context,
+          'Áp dụng Mã khuyến mãi thành công! Giảm ${_campaign!.discountValue.toInt()}%',
+        );
       }
       return;
     }
@@ -133,12 +143,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _campaign = null;
     });
     if (mounted) {
-      AppSnackbar.showError(context, cResult.error ?? vResult.error ?? 'Mã không hợp lệ hoặc đã hết hạn.');
+      AppSnackbar.showError(
+        context,
+        cResult.error ?? vResult.error ?? 'Mã không hợp lệ hoặc đã hết hạn.',
+      );
     }
   }
 
   // ── Thanh toán ───────────────────────────────────────────────
   Future<void> _doCheckout() async {
+    if (widget.order.items.isEmpty) {
+      AppSnackbar.showError(context, 'Đơn hàng chưa có món nào.');
+      return;
+    }
+
     if (_paymentMethod == 2) {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -159,18 +177,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     setState(() => _isLoading = true);
     final result = await _invoiceSvc.checkout(
-      orderId:       widget.order.orderId,
-      accountId:     int.parse(accountId),
-      tableId:       widget.order.tableId,
+      orderId: widget.order.orderId,
+      accountId: int.parse(accountId),
+      tableId: widget.order.tableId,
       paymentMethod: _paymentMethod,
-      tracker:       orderProvider.getAiTracker(),
-      customerId:    _customer?.customerId,
-      voucherCode:   _voucher?.voucherCode,
+      tracker: orderProvider.getAiTracker(),
+      customerId: _customer?.customerId,
+      voucherCode: _voucher?.voucherCode,
       discountCampaignCode: _campaign?.code,
       appliedDiscountPercent: _voucher != null
           ? _voucher!.discountAmount
           : (_campaign != null ? _campaign!.discountValue : 0.0),
-      vatPercent:    _vat,
+      vatPercent: _vat,
     );
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -184,10 +202,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (_) => InvoiceSuccessScreen(
-              response: resp,
-              customer: _customer,
-            ),
+            builder: (_) =>
+                InvoiceSuccessScreen(response: resp, customer: _customer),
           ),
         );
       },
@@ -219,20 +235,39 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _orderSummaryCard(),
-              const SizedBox(height: 16),
-              _customerCard(),
-              const SizedBox(height: 16),
-              _voucherCard(),
-              const SizedBox(height: 16),
-              _paymentMethodCard(),
-              const SizedBox(height: 16),
-              _totalsCard(),
-              const SizedBox(height: 24),
-              AppButtonWide(
-                label: 'Xác Nhận Thanh Toán ${MoneyFormatter.format(_total)}',
-                onPressed: _doCheckout,
-                isLoading: _isLoading,
-              ),
+              if (widget.order.items.isEmpty) ...[
+                const SizedBox(height: 16),
+                _card(
+                  child: const Text(
+                    'Đơn hàng chưa có món nào. Hãy quay lại bàn và thêm món trước khi thanh toán.',
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                AppButtonWide(
+                  label: 'Quay lại chọn món',
+                  icon: Icons.arrow_back_rounded,
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ] else ...[
+                const SizedBox(height: 16),
+                _customerCard(),
+                const SizedBox(height: 16),
+                _voucherCard(),
+                const SizedBox(height: 16),
+                _paymentMethodCard(),
+                const SizedBox(height: 16),
+                _totalsCard(),
+                const SizedBox(height: 24),
+                AppButtonWide(
+                  label: 'Xác Nhận Thanh Toán ${MoneyFormatter.format(_total)}',
+                  onPressed: widget.order.items.isEmpty ? null : _doCheckout,
+                  isLoading: _isLoading,
+                ),
+              ],
               const SizedBox(height: 16),
             ],
           ),
@@ -255,7 +290,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
-      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8)],
+      boxShadow: [
+        BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8),
+      ],
     ),
     child: child,
   );
@@ -265,27 +302,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionTitle('📋 Đơn hàng — ${widget.order.tableName}'),
-        ...widget.order.items.map(
-          (item) {
-            final cleanNote = AiTracker.cleanDisplayNote(item.note);
-            final cartItem = CartItem(
-              menuItem: MenuItemModel(
-                itemId: item.itemId,
-                categoryId: 0,
-                name: item.itemName,
-                description: '',
-                price: item.unitPrice,
-                emoji: item.emoji ?? '🍽️',
-                imagePath: item.imagePath,
-                isAvailable: true,
-                categoryName: '',
-              ),
-              quantity: item.quantity,
-              note: cleanNote.isNotEmpty ? cleanNote : null,
-            );
-            return OrderItemTile(item: cartItem, isEditable: false);
-          },
-        ),
+        ...widget.order.items.map((item) {
+          final cleanNote = AiTracker.cleanDisplayNote(item.note);
+          final cartItem = CartItem(
+            menuItem: MenuItemModel(
+              itemId: item.itemId,
+              categoryId: 0,
+              name: item.itemName,
+              description: '',
+              price: item.unitPrice,
+              emoji: item.emoji ?? '🍽️',
+              imagePath: item.imagePath,
+              isAvailable: true,
+              categoryName: '',
+            ),
+            quantity: item.quantity,
+            note: cleanNote.isNotEmpty ? cleanNote : null,
+          );
+          return OrderItemTile(item: cartItem, isEditable: false);
+        }),
         const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
@@ -312,7 +347,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       context: context,
       builder: (ctx) {
         return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: SingleChildScrollView(
@@ -323,7 +360,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   Center(
                     child: Text(
                       AppConstants.appName.toUpperCase(),
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -342,7 +382,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Bàn: ${widget.order.tableName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Flexible(
+                        child: Text(
+                          'Bàn: ${widget.order.tableName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
                       Text(
                         'Giờ vào: ${widget.order.openedAt.hour.toString().padLeft(2, '0')}:${widget.order.openedAt.minute.toString().padLeft(2, '0')}',
                         style: const TextStyle(color: Colors.grey),
@@ -352,10 +399,49 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   const Divider(thickness: 1.5, height: 20),
                   const Row(
                     children: [
-                      Expanded(flex: 4, child: Text('Món', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                      Expanded(flex: 1, child: Text('SL', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                      Expanded(flex: 2, child: Text('Đơn giá', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                      Expanded(flex: 3, child: Text('T.Tiền', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+                      Expanded(
+                        flex: 4,
+                        child: Text(
+                          'Món',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 1,
+                        child: Text(
+                          'SL',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          'Đơn giá',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          'T.Tiền',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -371,19 +457,40 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             children: [
                               Expanded(
                                 flex: 4,
-                                child: Text(item.itemName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                                child: Text(
+                                  item.itemName,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
                               ),
                               Expanded(
                                 flex: 1,
-                                child: Text('${item.quantity}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+                                child: Text(
+                                  '${item.quantity}',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                               ),
                               Expanded(
                                 flex: 2,
-                                child: Text(MoneyFormatter.format(item.unitPrice), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11)),
+                                child: Text(
+                                  MoneyFormatter.format(item.unitPrice),
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
                               ),
                               Expanded(
                                 flex: 3,
-                                child: Text(MoneyFormatter.format(itemTotal), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                child: Text(
+                                  MoneyFormatter.format(itemTotal),
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -392,7 +499,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               padding: const EdgeInsets.only(left: 4, top: 2),
                               child: Text(
                                 '• $cleanNote',
-                                style: const TextStyle(fontSize: 10, color: Colors.grey, fontStyle: FontStyle.italic),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.grey,
+                                  fontStyle: FontStyle.italic,
+                                ),
                               ),
                             ),
                         ],
@@ -402,16 +513,30 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   const Divider(thickness: 1, height: 20),
                   _billRow('Tạm tính:', MoneyFormatter.format(_subtotal)),
                   if (_discount > 0)
-                    _billRow('Giảm giá:', '-${MoneyFormatter.format(_discount)}', color: AppColors.error),
+                    _billRow(
+                      'Giảm giá:',
+                      '-${MoneyFormatter.format(_discount)}',
+                      color: AppColors.error,
+                    ),
                   _billRow('VAT (8%):', MoneyFormatter.format(_vatAmount)),
                   const Divider(thickness: 1.5, height: 16),
-                  _billRow('TỔNG CỘNG:', MoneyFormatter.format(_total), isBold: true, fontSize: 16, color: AppColors.primary),
+                  _billRow(
+                    'TỔNG CỘNG:',
+                    MoneyFormatter.format(_total),
+                    isBold: true,
+                    fontSize: 16,
+                    color: AppColors.primary,
+                  ),
                   const SizedBox(height: 16),
                   const Center(
                     child: Text(
                       'Phiếu tạm tính dùng để đối chiếu món trước khi thanh toán.\nCảm ơn quý khách đã ghé thăm!',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 10, color: Colors.grey, fontStyle: FontStyle.italic),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.grey,
+                        fontStyle: FontStyle.italic,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -434,14 +559,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _billRow(String label, String value, {bool isBold = false, double fontSize = 13, Color? color}) {
+  Widget _billRow(
+    String label,
+    String value, {
+    bool isBold = false,
+    double fontSize = 13,
+    Color? color,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(fontSize: fontSize, fontWeight: isBold ? FontWeight.bold : FontWeight.normal)),
-          Text(value, style: TextStyle(fontSize: fontSize, fontWeight: isBold ? FontWeight.bold : FontWeight.w600, color: color)),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -458,7 +612,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             decoration: BoxDecoration(
               color: AppColors.success.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+              border: Border.all(
+                color: AppColors.success.withValues(alpha: 0.3),
+              ),
             ),
             child: Row(
               children: [
@@ -468,9 +624,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(_customer!.fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      Text('${_customer!.phone} · ${_customer!.totalPoints} điểm',
-                          style: const TextStyle(fontSize: 12)),
+                      Text(
+                        _customer!.fullName,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        '${_customer!.phone} · ${_customer!.totalPoints} điểm',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ],
                   ),
                 ),
@@ -493,8 +654,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       keyboardType: TextInputType.phone,
                       decoration: InputDecoration(
                         hintText: 'Nhập số điện thoại khách...',
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                   ),
@@ -581,7 +747,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.3),
+                ),
               ),
               child: Row(
                 children: [
@@ -612,8 +780,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     controller: _voucherCtrl,
                     decoration: InputDecoration(
                       hintText: 'Nhập mã voucher hoặc khuyến mãi...',
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                 ),
@@ -643,26 +816,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             setState(() => _paymentMethod = v!);
           },
           child: Column(
-            children: [
-              (0, Icons.money, 'Tiền mặt'),
-              (1, Icons.credit_card, 'Thẻ'),
-              (2, Icons.qr_code, 'QR Code'),
-            ].map((e) {
-              final (val, icon, label) = e;
-              return RadioListTile<int>(
-                value: val,
-                title: Row(
-                  children: [
-                    Icon(icon, size: 18, color: AppColors.primary),
-                    const SizedBox(width: 8),
-                    Text(label),
-                  ],
-                ),
-                contentPadding: EdgeInsets.zero,
-                visualDensity: VisualDensity.compact,
-                activeColor: AppColors.primary,
-              );
-            }).toList(),
+            children:
+                [
+                  (0, Icons.money, 'Tiền mặt'),
+                  (1, Icons.credit_card, 'Thẻ'),
+                  (2, Icons.qr_code, 'QR Code'),
+                ].map((e) {
+                  final (val, icon, label) = e;
+                  return RadioListTile<int>(
+                    value: val,
+                    title: Row(
+                      children: [
+                        Icon(icon, size: 18, color: AppColors.primary),
+                        const SizedBox(width: 8),
+                        Text(label),
+                      ],
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    activeColor: AppColors.primary,
+                  );
+                }).toList(),
           ),
         ),
       ],
@@ -673,27 +847,51 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     child: Column(
       children: [
         _totalRow('Tạm tính', _subtotal),
-        if (_discount > 0) _totalRow('Giảm giá', -_discount, color: AppColors.success),
+        if (_discount > 0)
+          _totalRow('Giảm giá', -_discount, color: AppColors.success),
         _totalRow('VAT (${_vat.toStringAsFixed(0)}%)', _vatAmount),
         const Divider(height: 20),
-        _totalRow('Tổng cộng', _total, isBold: true, fontSize: 18, color: AppColors.primary),
+        _totalRow(
+          'Tổng cộng',
+          _total,
+          isBold: true,
+          fontSize: 18,
+          color: AppColors.primary,
+        ),
       ],
     ),
   );
 
-  Widget _totalRow(String label, double amount, {
+  Widget _totalRow(
+    String label,
+    double amount, {
     bool isBold = false,
     double fontSize = 14,
     Color? color,
-  }) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(label, style: TextStyle(fontSize: fontSize, fontWeight: isBold ? FontWeight.bold : FontWeight.normal)),
-            MoneyText(amount.abs(), fontSize: fontSize, fontWeight: isBold ? FontWeight.bold : FontWeight.w600, color: color),
-          ],
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: fontSize,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
         ),
-      );
+        const SizedBox(width: 8),
+        MoneyText(
+          amount.abs(),
+          fontSize: fontSize,
+          fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+          color: color,
+        ),
+      ],
+    ),
+  );
 }

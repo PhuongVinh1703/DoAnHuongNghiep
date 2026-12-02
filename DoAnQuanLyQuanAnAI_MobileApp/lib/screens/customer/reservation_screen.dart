@@ -238,13 +238,15 @@ class _ReservationCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: AppColors.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
-            child: Row(children: [
-              _InfoChip(icon: Icons.access_time_rounded, text: DateFormat('HH:mm').format(reservation.reservedAt)),
-              const SizedBox(width: 16),
-              _InfoChip(icon: Icons.people_rounded, text: '${reservation.guestCount} khách'),
-              const SizedBox(width: 16),
-              _InfoChip(icon: Icons.calendar_today_rounded, text: DateFormat('dd/MM').format(reservation.reservedAt)),
-            ]),
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                _InfoChip(icon: Icons.access_time_rounded, text: DateFormat('HH:mm').format(reservation.reservedAt)),
+                _InfoChip(icon: Icons.people_rounded, text: '${reservation.guestCount} khách'),
+                _InfoChip(icon: Icons.calendar_today_rounded, text: DateFormat('dd/MM').format(reservation.reservedAt)),
+              ],
+            ),
           ),
 
           if (reservation.note != null && reservation.note!.isNotEmpty) ...[

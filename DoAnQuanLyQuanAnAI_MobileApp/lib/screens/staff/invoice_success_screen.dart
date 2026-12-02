@@ -179,19 +179,29 @@ class InvoiceSuccessScreen extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: isLarge ? 16 : 14,
-              color: AppColors.textSecondary,
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: isLarge ? 16 : 14,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: isLarge ? 20 : 14,
-              fontWeight: isLarge ? FontWeight.bold : FontWeight.w600,
-              color: valueColor ?? (isLarge ? AppColors.primary : AppColors.textPrimary),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: isLarge ? 20 : 14,
+                fontWeight: isLarge ? FontWeight.bold : FontWeight.w600,
+                color: valueColor ?? (isLarge ? AppColors.primary : AppColors.textPrimary),
+              ),
             ),
           ),
         ],

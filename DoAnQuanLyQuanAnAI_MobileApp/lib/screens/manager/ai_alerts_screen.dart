@@ -686,10 +686,10 @@ class _AlertCard extends StatelessWidget {
                           children: [
                             Icon(Icons.store_outlined, size: 13, color: AppColors.onSurfaceVariant),
                             const SizedBox(width: 4),
-                            Text(
+                            Flexible(child: Text(
                               alert.branchName ?? 'Hệ thống',
                               style: TextStyle(fontSize: 11, color: AppColors.onSurfaceVariant, fontWeight: FontWeight.w600),
-                            ),
+                             maxLines: 1, overflow: TextOverflow.ellipsis)),
                             const SizedBox(width: 10),
                             Icon(Icons.person_outline_rounded, size: 13, color: AppColors.onSurfaceVariant),
                             const SizedBox(width: 4),

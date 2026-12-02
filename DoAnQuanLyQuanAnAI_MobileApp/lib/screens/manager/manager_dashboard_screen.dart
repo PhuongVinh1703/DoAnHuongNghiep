@@ -563,7 +563,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                         const Icon(Icons.store_rounded,
                             size: 16, color: AppColors.primary),
                         const SizedBox(width: 6),
-                        Text(
+                        Flexible(child: Text(
                           _branches.where((b) => b.branchId == user?.branchId).isNotEmpty
                               ? _branches.firstWhere((b) => b.branchId == user?.branchId).name
                               : 'Chi nhánh #${user?.branchId}',
@@ -572,7 +572,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                             fontWeight: FontWeight.w600,
                             color: AppColors.primary,
                           ),
-                        ),
+                         maxLines: 1, overflow: TextOverflow.ellipsis )),
                       ],
                     ),
                   ),
