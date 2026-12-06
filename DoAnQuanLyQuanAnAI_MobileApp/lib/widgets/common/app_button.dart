@@ -43,19 +43,32 @@ class AppButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 20, color: isOutlined ? effectiveColor : Colors.white),
+                Icon(
+                  icon,
+                  size: 20,
+                  color: (isLoading || onPressed == null)
+                      ? const Color(0xFF475569)
+                      : (isOutlined ? effectiveColor : Colors.white),
+                ),
                 const SizedBox(width: 8),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w600,
-                  color: isOutlined ? effectiveColor : Colors.white,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                    color: (isLoading || onPressed == null)
+                        ? const Color(0xFF475569)
+                        : (isOutlined ? effectiveColor : Colors.white),
+                  ),
                 ),
               ),
-            ],
-          );
+        ],
+      );
 
     void handlePress() {
       AppHaptics.light();
@@ -69,9 +82,16 @@ class AppButton extends StatelessWidget {
         child: OutlinedButton(
           onPressed: (isLoading || onPressed == null) ? null : handlePress,
           style: OutlinedButton.styleFrom(
-            side: BorderSide(color: effectiveColor, width: 1.5),
+            foregroundColor: effectiveColor,
+            disabledForegroundColor: const Color(0xFF64748B),
+            side: BorderSide(
+              color: (isLoading || onPressed == null)
+                  ? const Color(0xFFCBD5E1)
+                  : effectiveColor,
+              width: 1.5,
+            ),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           ),
           child: child,
         ),
@@ -85,9 +105,11 @@ class AppButton extends StatelessWidget {
         onPressed: (isLoading || onPressed == null) ? null : handlePress,
         style: ElevatedButton.styleFrom(
           backgroundColor: effectiveColor,
-          disabledBackgroundColor: effectiveColor.withValues(alpha: 0.5),
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: const Color(0xFFD6DCE5),
+          disabledForegroundColor: const Color(0xFF475569),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           elevation: 0,
         ),
         child: child,

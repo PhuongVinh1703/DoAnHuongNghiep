@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_theme.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_haptics.dart';
-import 'package:doanquanlyquananai_mobileapp/widgets/status_chip.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/money_formatter.dart';
 import 'package:doanquanlyquananai_mobileapp/widgets/common/app_shimmer.dart';
 import 'package:doanquanlyquananai_mobileapp/services/table_provider.dart';
 import 'package:doanquanlyquananai_mobileapp/services/table_service.dart';
@@ -23,9 +23,15 @@ import 'package:doanquanlyquananai_mobileapp/services/branch_service.dart';
 import 'package:doanquanlyquananai_mobileapp/models/branch/branch.dart';
 import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+import 'package:doanquanlyquananai_mobileapp/services/slow_dish_service.dart';
+import 'package:doanquanlyquananai_mobileapp/services/table_operations_service.dart';
+import 'package:doanquanlyquananai_mobileapp/widgets/common/app_snackbar.dart';
+import 'package:doanquanlyquananai_mobileapp/widgets/damage/report_damage_sheet.dart';
+import 'package:doanquanlyquananai_mobileapp/widgets/order/slow_dish_recovery_sheet.dart';
+import 'package:doanquanlyquananai_mobileapp/widgets/table/table_operations_sheets.dart';
 
 // ─── Enum trạng thái bộ lọc ──────────────────────────────────────
-enum _TableFilter { all, available, occupied, reserved }
+enum _TableFilter { all, available, occupied, reserved, billRequested }
 
 class StaffTablesScreen extends StatefulWidget {
   const StaffTablesScreen({super.key});
@@ -37,6 +43,7 @@ class StaffTablesScreen extends StatefulWidget {
 class _StaffTablesScreenState extends State<StaffTablesScreen>
     with SingleTickerProviderStateMixin {
   _TableFilter _selectedFilter = _TableFilter.all;
+  bool _isCompactThreeCol = false;
   bool _isOwner = false;
   List<Branch> _branches = [];
   int? _selectedBranchId;
@@ -169,100 +176,187 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
 
   Widget _buildZoneTabs() {
     return SizedBox(
-      height: 36,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppTheme.marginMobile),
-        itemCount: _zoneLabels.length,
-        itemBuilder: (context, index) {
-          final isSelected = _selectedZoneIndex == index;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
+      height: 32,
+      child: Row(
+        children: [
+          Expanded(
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(left: AppTheme.marginMobile),
+              itemCount: _zoneLabels.length,
+              itemBuilder: (context, index) {
+                final isSelected = _selectedZoneIndex == index;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: GestureDetector(
+                    onTap: () {
+                      AppHaptics.selection();
+                      setState(() => _selectedZoneIndex = index);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppColors.primary
+                            : AppColors.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+                        border: Border.all(
+                          color: isSelected
+                              ? AppColors.primary
+                              : AppColors.outlineVariant,
+                        ),
+                      ),
+                      child: Text(
+                        _zoneLabels[index],
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? Colors.white
+                              : AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 10, left: 4),
+            child: InkWell(
               onTap: () {
                 AppHaptics.selection();
-                setState(() => _selectedZoneIndex = index);
+                setState(() => _isCompactThreeCol = !_isCompactThreeCol);
               },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppColors.primary
+                  color: _isCompactThreeCol
+                      ? AppColors.primary.withAlpha(22)
                       : AppColors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: isSelected
+                    color: _isCompactThreeCol
                         ? AppColors.primary
                         : AppColors.outlineVariant,
                   ),
-                  boxShadow: isSelected ? AppTheme.shadowLevel2 : [],
                 ),
-                child: Text(
-                  _zoneLabels[index],
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isSelected
-                        ? Colors.white
-                        : AppColors.onSurfaceVariant,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _isCompactThreeCol
+                          ? Icons.grid_view_rounded
+                          : Icons.view_module_rounded,
+                      size: 16,
+                      color: _isCompactThreeCol
+                          ? AppColors.primary
+                          : AppColors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _isCompactThreeCol ? '3 cột' : '2 cột',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: _isCompactThreeCol
+                            ? AppColors.primary
+                            : AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          );
-        },
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildFilterChips(AppLocalizations l10n) {
-    final filters = <_TableFilter, String>{
-      _TableFilter.all: l10n.translate('all'),
-      _TableFilter.available: l10n.translate('available'),
-      _TableFilter.occupied: l10n.translate('occupied'),
-      _TableFilter.reserved: l10n.translate('reserved'),
-    };
+  Widget _buildInteractiveStatusBar(
+    AppLocalizations l10n, {
+    required int total,
+    required int availableCount,
+    required int occupiedCount,
+    required int reservedCount,
+    required int billReqCount,
+  }) {
+    final pills = <({
+      _TableFilter filter,
+      String label,
+      Color color,
+    })>[
+      (filter: _TableFilter.all, label: '${l10n.translate('all')} ($total)', color: AppColors.primary),
+      (filter: _TableFilter.available, label: '${l10n.translate('available')} ($availableCount)', color: AppColors.tableAvailableFg),
+      (filter: _TableFilter.occupied, label: '${l10n.translate('occupied')} ($occupiedCount)', color: AppColors.tableOccupiedFg),
+      (filter: _TableFilter.reserved, label: '${l10n.translate('reserved')} ($reservedCount)', color: AppColors.tableReservedFg),
+      if (billReqCount > 0)
+        (filter: _TableFilter.billRequested, label: '💳 Chờ bill ($billReqCount)', color: Colors.amber.shade800),
+    ];
+
     return SizedBox(
-      height: 36,
-      child: ListView(
+      height: 34,
+      child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: AppTheme.marginMobile),
-        children: filters.entries.map((entry) {
-          final isSelected = _selectedFilter == entry.key;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilterChip(
-              label: Text(entry.value),
-              selected: isSelected,
-              onSelected: (_) {
-                AppHaptics.selection();
-                setState(() => _selectedFilter = entry.key);
-              },
-              selectedColor: AppColors.primary.withAlpha(25),
-              checkmarkColor: AppColors.primary,
-              labelStyle: TextStyle(
-                color: isSelected
-                    ? AppColors.primary
-                    : AppColors.onSurfaceVariant,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                fontSize: 13,
+        itemCount: pills.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, idx) {
+          final p = pills[idx];
+          final selected = _selectedFilter == p.filter;
+          return GestureDetector(
+            onTap: () {
+              AppHaptics.selection();
+              setState(() => _selectedFilter = p.filter);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              decoration: BoxDecoration(
+                color: selected
+                    ? p.color.withAlpha(24)
+                    : AppColors.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(100),
+                border: Border.all(
+                  color: selected ? p.color : AppColors.outlineVariant,
+                  width: selected ? 1.3 : 1.0,
+                ),
               ),
-              backgroundColor: AppColors.surfaceContainerLowest,
-              side: BorderSide(
-                color: isSelected
-                    ? AppColors.primary
-                    : AppColors.outlineVariant,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (p.filter != _TableFilter.all &&
+                      p.filter != _TableFilter.billRequested) ...[
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: p.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  Text(
+                    p.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? p.color : AppColors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
-              shape: const StadiumBorder(),
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
             ),
           );
-        }).toList(),
+        },
       ),
     );
   }
@@ -281,11 +375,14 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
 
         List<DiningTable> displayTables = all.where((t) {
           final zoneMatch = _tableMatchesZone(t);
+          final live = provider.getLiveSummaryForTable(t.tableId);
           final statusMatch = switch (_selectedFilter) {
             _TableFilter.all => true,
             _TableFilter.available => t.status == 0,
             _TableFilter.occupied => t.status == 1,
             _TableFilter.reserved => t.status == 2,
+            _TableFilter.billRequested =>
+              t.status == 1 && (live?.isBillRequested ?? false),
           };
           return zoneMatch && statusMatch;
         }).toList();
@@ -293,49 +390,35 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
         final availableCount = all.where((t) => t.status == 0).length;
         final occupiedCount = all.where((t) => t.status == 1).length;
         final reservedCount = all.where((t) => t.status == 2).length;
+        final billReqCount = all
+            .where(
+              (t) =>
+                  t.status == 1 &&
+                  (provider.getLiveSummaryForTable(t.tableId)?.isBillRequested ??
+                      false),
+            )
+            .length;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
 
-            if (_isOwner) ...[_buildBranchFilter(), const SizedBox(height: 8)],
+            if (_isOwner) ...[_buildBranchFilter(), const SizedBox(height: 6)],
 
-            // ─── Header Stats ────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.marginMobile,
-              ),
-              child: Row(
-                children: [
-                  _StatBadge(
-                    count: availableCount,
-                    label: l10n.translate('available'),
-                    color: AppColors.tableAvailableFg,
-                  ),
-                  const SizedBox(width: 8),
-                  _StatBadge(
-                    count: occupiedCount,
-                    label: l10n.translate('occupied'),
-                    color: AppColors.tableOccupiedFg,
-                  ),
-                  const SizedBox(width: 8),
-                  _StatBadge(
-                    count: reservedCount,
-                    label: l10n.translate('reserved'),
-                    color: AppColors.tableReservedFg,
-                  ),
-                ],
-              ),
+            _buildInteractiveStatusBar(
+              l10n,
+              total: all.length,
+              availableCount: availableCount,
+              occupiedCount: occupiedCount,
+              reservedCount: reservedCount,
+              billReqCount: billReqCount,
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
 
             _buildZoneTabs(),
             const SizedBox(height: 10),
-
-            _buildFilterChips(l10n),
-            const SizedBox(height: 14),
 
             // ─── Table Grid ──────────────────────────────────
             Expanded(
@@ -388,37 +471,68 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
                         ],
                       ),
                     )
-                  : RefreshIndicator(
-                      color: AppColors.primary,
-                      onRefresh: () => context.read<TableProvider>().loadTables(
-                        branchId: _selectedBranchId,
-                      ),
-                      child: GridView.builder(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppTheme.marginMobile,
-                          0,
-                          AppTheme.marginMobile,
-                          AppTheme.marginMobile,
-                        ),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              childAspectRatio: 0.88,
-                              crossAxisSpacing: AppTheme.gutterCard,
-                              mainAxisSpacing: AppTheme.gutterCard,
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = _isCompactThreeCol ? 3 : 2;
+                        final spacing = _isCompactThreeCol ? 8.0 : 10.0;
+                        final targetHeight = _isCompactThreeCol ? 94.0 : 114.0;
+                        final cardWidth =
+                            (constraints.maxWidth -
+                                AppTheme.marginMobile * 2 -
+                                spacing * (cols - 1)) /
+                            cols;
+                        final aspectRatio =
+                            (cardWidth / targetHeight).clamp(0.88, 1.95);
+
+                        return RefreshIndicator(
+                          color: AppColors.primary,
+                          onRefresh: () => context
+                              .read<TableProvider>()
+                              .loadTables(branchId: _selectedBranchId),
+                          child: GridView.builder(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppTheme.marginMobile,
+                              0,
+                              AppTheme.marginMobile,
+                              AppTheme.marginMobile,
                             ),
-                        itemCount: displayTables.length,
-                        itemBuilder: (context, index) {
-                          final t = displayTables[index];
-                          return _SmartTableCard(
-                            table: t,
-                            reservation: provider.getReservationForTable(
-                              t.tableId,
-                            ),
-                            branchId: _selectedBranchId,
-                          );
-                        },
-                      ),
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: cols,
+                                  childAspectRatio: aspectRatio,
+                                  crossAxisSpacing: spacing,
+                                  mainAxisSpacing: spacing,
+                                ),
+                            itemCount: displayTables.length,
+                            itemBuilder: (context, index) {
+                              final t = displayTables[index];
+                              final mergedNames =
+                                  provider.getMergedTableNames(t.tableId);
+                              final primaryId =
+                                  provider.getPrimaryTableIdFor(t.tableId);
+                              String? primaryName;
+                              if (primaryId != null) {
+                                primaryName = provider.tables
+                                    .where((x) => x.tableId == primaryId)
+                                    .map((x) => x.tableName)
+                                    .firstOrNull;
+                              }
+                              return SmartTableCard(
+                                table: t,
+                                reservation: provider.getReservationForTable(
+                                  t.tableId,
+                                ),
+                                branchId: _selectedBranchId,
+                                mergedTableNames: mergedNames,
+                                mergedIntoTableName: primaryName,
+                                liveSummary:
+                                    provider.getLiveSummaryForTable(t.tableId),
+                                isCompact: _isCompactThreeCol,
+                              );
+                            },
+                          ),
+                        );
+                      },
                     ),
             ),
           ],
@@ -428,65 +542,33 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
   }
 }
 
-class _StatBadge extends StatelessWidget {
-  final int count;
-  final String label;
-  final Color color;
-
-  const _StatBadge({
-    required this.count,
-    required this.label,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-        decoration: BoxDecoration(
-          color: color.withAlpha(20),
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: Border.all(color: color.withAlpha(50)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '$count',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                color: color,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Smart Table Card ────────────────────────────────────────────
-class _SmartTableCard extends StatelessWidget {
+// ─── Smart Table Card (Thu gọn & Giàu thông tin POS thực tế) ──────
+class SmartTableCard extends StatelessWidget {
   final DiningTable table;
   final Reservation? reservation;
   final int? branchId;
+  final List<String> mergedTableNames;
+  final String? mergedIntoTableName;
+  final TableLiveSummary? liveSummary;
+  final bool isCompact;
+  final VoidCallback? onTapOverride;
 
-  const _SmartTableCard({required this.table, this.reservation, this.branchId});
+  const SmartTableCard({
+    super.key,
+    required this.table,
+    this.reservation,
+    this.branchId,
+    this.mergedTableNames = const [],
+    this.mergedIntoTableName,
+    this.liveSummary,
+    this.isCompact = false,
+    this.onTapOverride,
+  });
 
-  Duration? _fakeSeatingDuration() {
-    if (table.status != 1) return null;
-    final minutes = (table.tableId * 17 + 23) % 90;
-    return Duration(minutes: minutes);
+  Duration? _realSeatingDuration() {
+    if (table.status != 1 || liveSummary == null) return null;
+    final diff = DateTime.now().difference(liveSummary!.openedAt);
+    return diff.isNegative ? Duration.zero : diff;
   }
 
   Color _timerColor(Duration d) {
@@ -504,36 +586,11 @@ class _SmartTableCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final status = table.status;
-
-    final bgColor = AppColors.tableStatusBg(status);
     final fgColor = AppColors.tableStatusColor(status);
     final borderColor = AppColors.tableStatusBorder(status);
 
-    IconData statusIcon;
-    String statusStr;
-    switch (status) {
-      case 1:
-        statusIcon = Icons.restaurant_rounded;
-        statusStr = l10n.translate('occupied');
-        break;
-      case 2:
-        statusIcon = Icons.event_rounded;
-        statusStr = l10n.translate('reserved');
-        break;
-      default:
-        statusIcon = Icons.check_circle_outline_rounded;
-        statusStr = l10n.translate('available');
-    }
-
-    final statusType = status == 1
-        ? StatusType.occupied
-        : status == 2
-        ? StatusType.reserved
-        : StatusType.available;
-
-    final seatingDuration = _fakeSeatingDuration();
+    final realDuration = _realSeatingDuration();
     final res = reservation;
     final int? minsUntilRes = res?.reservedAt
         .difference(DateTime.now())
@@ -542,215 +599,284 @@ class _SmartTableCard extends StatelessWidget {
     final bool showUpcomingWarning =
         res != null && minsUntilRes != null && minsUntilRes <= 120;
 
+    final isBillReq = status == 1 && (liveSummary?.isBillRequested ?? false);
+    final overdueCount = status == 1 ? (liveSummary?.overdueItems ?? 0) : 0;
+    final isKitchenReady = status == 1 && (liveSummary?.isKitchenReady ?? false);
+
+    // Huy hiệu góc phải ưu tiên theo mức độ cần chú ý
+    String badgeText;
+    Color badgeBg;
+    Color badgeFg;
+    if (status == 1) {
+      if (isBillReq) {
+        badgeText = isCompact ? '💳 Bill' : '💳 Báo bill';
+        badgeBg = Colors.amber.shade700;
+        badgeFg = Colors.white;
+      } else if (overdueCount > 0) {
+        badgeText = '⏰ Trễ $overdueCount';
+        badgeBg = AppColors.error;
+        badgeFg = Colors.white;
+      } else if (isKitchenReady) {
+        badgeText = '🍲 Đủ món';
+        badgeBg = const Color(0xFF16A34A);
+        badgeFg = Colors.white;
+      } else if (realDuration != null) {
+        badgeText = '⏱ ${_formatDuration(realDuration)}';
+        badgeBg = _timerColor(realDuration).withAlpha(24);
+        badgeFg = _timerColor(realDuration);
+      } else {
+        badgeText = 'Đang ăn';
+        badgeBg = fgColor.withAlpha(24);
+        badgeFg = fgColor;
+      }
+    } else if (status == 2) {
+      badgeText = 'Đã đặt';
+      badgeBg = fgColor.withAlpha(26);
+      badgeFg = fgColor;
+    } else {
+      badgeText = 'Trống';
+      badgeBg = fgColor.withAlpha(22);
+      badgeFg = fgColor;
+    }
+
     return GestureDetector(
       onTap: () async {
         AppHaptics.light();
-        await _handleTableTap(context, l10n);
+        if (onTapOverride != null) {
+          onTapOverride!();
+          return;
+        }
+        await _handleTableTap(context, AppLocalizations.of(context));
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
+        duration: const Duration(milliseconds: 220),
         decoration: BoxDecoration(
           color: AppColors.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          border: Border.all(color: borderColor, width: status == 1 ? 1.5 : 1),
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          border: Border.all(
+            color: isBillReq
+                ? Colors.amber.shade700
+                : (overdueCount > 0 ? AppColors.error : borderColor),
+            width: (status == 1 || isBillReq || overdueCount > 0) ? 1.4 : 1.0,
+          ),
           boxShadow: status == 1
               ? AppTheme.shadowLevel2
               : AppTheme.shadowLevel1,
         ),
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          padding: EdgeInsets.all(isCompact ? 8 : 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // ── Hàng 1: Tên bàn + Badge trạng thái ưu tiên ──
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: bgColor,
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Icon(statusIcon, size: 16, color: fgColor),
+                  Expanded(
+                    child: Text(
+                      table.tableName,
+                      style: TextStyle(
+                        fontSize: isCompact ? 13 : 15,
+                        fontWeight: FontWeight.w800,
                       ),
-                      StatusChip(label: statusStr, type: statusType),
-                    ],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-
-                  const Spacer(),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          table.tableName,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (table.branchId != null && branchId == null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withAlpha(25),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            'CN ${table.branchId}',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 4),
-
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.people_outline_rounded,
-                        size: 13,
-                        color: AppColors.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '${table.capacity}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.onSurfaceVariant,
-                        ),
-                      ),
-                      if (seatingDuration != null) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _timerColor(seatingDuration).withAlpha(20),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.timer_outlined,
-                                size: 11,
-                                color: _timerColor(seatingDuration),
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                _formatDuration(seatingDuration),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: _timerColor(seatingDuration),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-
-                  // Cảnh báo lịch đặt bàn sắp tới hoặc quá giờ giữ bàn (15 phút)
-                  if (showUpcomingWarning) ...[
-                    const SizedBox(height: 5),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 5 : 7,
+                        vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: isOverdueRes
-                            ? Colors.red.withAlpha(22)
-                            : const Color(0xFFFEF3C7),
+                        color: badgeBg,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        isOverdueRes
-                            ? '⚠️ Quá hẹn ${-minsUntilRes}p (${res.customerName})'
-                            : '⏰ Đặt ${DateFormat('HH:mm').format(res.reservedAt)} (${res.guestCount} khách)',
+                        badgeText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: isCompact ? 9.5 : 10.5,
                           fontWeight: FontWeight.w700,
-                          color: isOverdueRes
-                              ? Colors.red[800]
-                              : const Color(0xFFB45309),
+                          color: badgeFg,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              // ── Hàng 2: Giá trị live / thông tin đặt bàn / sức chứa ──
+              if (status == 1) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        liveSummary != null
+                            ? MoneyFormatter.format(liveSummary!.subtotal)
+                            : 'Đang mở đơn',
+                        style: TextStyle(
+                          fontSize: isCompact ? 12.5 : 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ] else if (status == 1) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.receipt_long_rounded,
-                          size: 11,
-                          color: AppColors.primary.withAlpha(180),
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            'Chạm để xem món đã gọi',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: AppColors.primary.withAlpha(180),
-                              fontWeight: FontWeight.w600,
-                            ),
+                    if (!isCompact &&
+                        realDuration != null &&
+                        (isBillReq || overdueCount > 0 || isKitchenReady)) ...[
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          '⏱ ${_formatDuration(realDuration)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: _timerColor(realDuration),
                           ),
                         ),
-                      ],
-                    ),
-                  ] else if (status == 2) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.event_available_rounded,
-                          size: 11,
-                          color: Colors.amber[900],
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            'Chạm để đón khách / hủy giữ',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.amber[900],
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ],
-                ],
-              );
-            },
+                ),
+                // ── Hàng 3: Tiến độ món bếp hoặc nhãn bàn gộp ──
+                if (mergedIntoTableName != null || mergedTableNames.isNotEmpty)
+                  Text(
+                    mergedIntoTableName != null
+                        ? '🔗 Gộp với $mergedIntoTableName'
+                        : '🔗 Gộp +${mergedTableNames.join(', ')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: isCompact ? 9.5 : 10.5,
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                else if (liveSummary != null && liveSummary!.totalItems > 0)
+                  Row(
+                    children: [
+                      if (!isCompact) ...[
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value: liveSummary!.doneItems /
+                                  liveSummary!.totalItems,
+                              minHeight: 4,
+                              backgroundColor: Colors.grey.shade200,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                liveSummary!.doneItems ==
+                                        liveSummary!.totalItems
+                                    ? const Color(0xFF16A34A)
+                                    : AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          '${liveSummary!.doneItems}/${liveSummary!.totalItems} món',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: isCompact ? 10 : 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Text(
+                    'Chưa gọi món · ${table.capacity} ghế',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: isCompact ? 9.5 : 10.5,
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                  ),
+              ] else if (showUpcomingWarning) ...[
+                Text(
+                  isOverdueRes
+                      ? '⚠️ Quá hẹn ${-minsUntilRes}p'
+                      : '⏰ ${DateFormat('HH:mm').format(res.reservedAt)} · ${res.guestCount} khách',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: isCompact ? 10.5 : 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: isOverdueRes
+                        ? Colors.red[800]
+                        : const Color(0xFFB45309),
+                  ),
+                ),
+                Text(
+                  '${res.customerName} · ${table.capacity} ghế',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: isCompact ? 9.5 : 10.5,
+                    color: AppColors.onSurfaceVariant,
+                  ),
+                ),
+              ] else ...[
+                Row(
+                  children: [
+                    Icon(
+                      Icons.people_outline_rounded,
+                      size: isCompact ? 12 : 13,
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        '${table.capacity} ghế',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: isCompact ? 11 : 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (table.branchId != null && branchId == null && !isCompact)
+                      Text(
+                        'CN ${table.branchId}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                  ],
+                ),
+                Text(
+                  status == 2 ? 'Chạm đón khách' : 'Sẵn sàng đón khách',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: isCompact ? 9.5 : 10.5,
+                    color: status == 2
+                        ? Colors.amber[900]
+                        : AppColors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -945,6 +1071,10 @@ class _SmartTableCard extends StatelessWidget {
       }
 
       if (table.status == 1 && currentOrder.items.isNotEmpty) {
+        final isSecondaryMerged =
+            tableProvider.getPrimaryTableIdFor(table.tableId) != null;
+        final mergedNames =
+            tableProvider.getMergedTableNames(currentOrder.tableId);
         await showModalBottomSheet(
           context: context,
           isScrollControlled: true,
@@ -953,6 +1083,35 @@ class _SmartTableCard extends StatelessWidget {
             table: table,
             order: currentOrder,
             userRole: userRole,
+            accountId: accountId,
+            allTables: tableProvider.tables,
+            mergedTableNames: mergedNames,
+            isSecondaryMergedTable: isSecondaryMerged,
+            onRefreshAfterOp: () {
+              orderProvider.clear();
+              tableProvider.loadTables(branchId: branchId, showLoading: false);
+            },
+            onUnmergeSecondary: isSecondaryMerged
+                ? () async {
+                    Navigator.pop(sheetCtx);
+                    final res = await TableOperationsService().unmergeTable(
+                      primaryOrderId: currentOrder.orderId,
+                      secondaryTableId: table.tableId,
+                      accountId: accountId,
+                    );
+                    if (!context.mounted) return;
+                    res.fold(
+                      onSuccess: (_) {
+                        AppSnackbar.showSuccess(
+                          context,
+                          'Đã tách ${table.tableName} khỏi bàn gộp!',
+                        );
+                        tableProvider.loadTables(branchId: branchId);
+                      },
+                      onFailure: (e) => AppSnackbar.showError(context, e),
+                    );
+                  }
+                : null,
             onAddMoreItems: () async {
               Navigator.pop(sheetCtx);
               await Navigator.push(
@@ -1035,15 +1194,6 @@ class _SmartTableCard extends StatelessWidget {
 
     var failedToLoadOrder = false;
     try {
-      // Đánh dấu phiếu đặt bàn đã nhận bàn ([SEATED])
-      if (reservationToCheckIn != null) {
-        await ReservationService().updateStatus(
-          reservationToCheckIn.reservationId,
-          1,
-          managerNote: reservationToCheckIn.markSeatedManagerNote(),
-        );
-      }
-
       final fetchCompleted = await orderProvider.fetchOpenOrderForTable(
         table.tableId,
         requestId: requestId,
@@ -1061,21 +1211,28 @@ class _SmartTableCard extends StatelessWidget {
       } else if (!failedToLoadOrder &&
           initialNote != null &&
           initialNote.isNotEmpty) {
-        // Nếu bàn đã có order nháp, gắn thêm SĐT khách vào note
-        final updatedNote = AiTracker.buildUpdatedNote(
-          currentNote: orderProvider.currentOrder!.note,
+        // Nếu bàn đã có order nháp, gắn thêm SĐT khách vào bản Note mới nhất trên DB
+        await OrderService().patchOrderNote(
+          orderProvider.currentOrder!.orderId,
           customerPhone: reservationToCheckIn!.customerPhone,
           tracker: orderProvider.getAiTracker(),
-        );
-        await OrderService().updateOrderNote(
-          orderProvider.currentOrder!.orderId,
-          updatedNote,
         );
         final refetchCompleted = await orderProvider.fetchOpenOrderForTable(
           table.tableId,
           requestId: requestId,
         );
         if (!refetchCompleted) return;
+      }
+
+      // Chỉ đánh dấu phiếu đặt bàn đã nhận bàn ([SEATED]) sau khi tạo/tải Order thành công
+      if (!failedToLoadOrder &&
+          orderProvider.currentOrder != null &&
+          reservationToCheckIn != null) {
+        await ReservationService().updateStatus(
+          reservationToCheckIn.reservationId,
+          1,
+          managerNote: reservationToCheckIn.markSeatedManagerNote(),
+        );
       }
     } finally {
       _removeOrderLoadingOverlay(loadingOverlay);
@@ -1404,13 +1561,26 @@ class TableOrderSummarySheet extends StatelessWidget {
   final int userRole;
   final VoidCallback onAddMoreItems;
   final VoidCallback onRequestBillOrCheckout;
+  final int? accountId;
+  final List<DiningTable> allTables;
+  final List<String> mergedTableNames;
+  final bool isSecondaryMergedTable;
+  final VoidCallback? onRefreshAfterOp;
+  final VoidCallback? onUnmergeSecondary;
 
   const TableOrderSummarySheet({
+    super.key,
     required this.table,
     required this.order,
     required this.userRole,
     required this.onAddMoreItems,
     required this.onRequestBillOrCheckout,
+    this.accountId,
+    this.allTables = const [],
+    this.mergedTableNames = const [],
+    this.isSecondaryMergedTable = false,
+    this.onRefreshAfterOp,
+    this.onUnmergeSecondary,
   });
 
   String _fmtCurrency(double amount) {
@@ -1428,17 +1598,21 @@ class TableOrderSummarySheet extends StatelessWidget {
     final linkedPhone = AiTracker.extractCustomerPhone(order.note);
     final totalQty = order.items.fold<int>(0, (s, i) => s + i.quantity);
 
+    final media = MediaQuery.of(context);
+    final bottomSafe = media.viewPadding.bottom > media.padding.bottom
+        ? media.viewPadding.bottom
+        : media.padding.bottom;
+
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.82,
+        maxHeight: media.size.height * 0.9,
       ),
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-      child: SafeArea(
-        top: false,
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 20 + bottomSafe),
+      child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1453,7 +1627,7 @@ class TableOrderSummarySheet extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
             // ── Header thông tin bàn & đơn ──
             Row(
@@ -1479,20 +1653,20 @@ class TableOrderSummarySheet extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Flexible(
-                                  child: Text(
-                                    table.tableName,
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                Text(
+                                  table.tableName,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
                                   ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
@@ -1510,6 +1684,44 @@ class TableOrderSummarySheet extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                                if (isBillReq)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber[700],
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      '💳 Đã báo bill',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                if (mergedTableNames.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary.withAlpha(22),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '🔗 Gộp: ${mergedTableNames.join(', ')}',
+                                      style: const TextStyle(
+                                        color: AppColors.primary,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                             const SizedBox(height: 2),
@@ -1528,27 +1740,6 @@ class TableOrderSummarySheet extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (isBillReq) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.amber[700],
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text(
-                      '💳 Đã báo bill',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
 
@@ -1568,7 +1759,10 @@ class TableOrderSummarySheet extends StatelessWidget {
             const SizedBox(height: 8),
 
             // ── Danh sách món ăn & tiến độ Bếp ──
-            Flexible(
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.38,
+              ),
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: order.items.length,
@@ -1576,7 +1770,12 @@ class TableOrderSummarySheet extends StatelessWidget {
                 itemBuilder: (context, idx) {
                   final item = order.items[idx];
                   final isDone = AiTracker.isItemDone(item.note);
+                  final isDamage = item.isDamageFee;
                   final cleanNote = AiTracker.cleanDisplayNote(item.note);
+                  final sla = SlowDishService.evaluateItemSla(
+                    item,
+                    orderOpenedAt: order.openedAt,
+                  );
 
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1587,15 +1786,17 @@ class TableOrderSummarySheet extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withAlpha(18),
+                          color: isDamage
+                              ? AppColors.error.withAlpha(18)
+                              : AppColors.primary.withAlpha(18),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           'x${item.quantity}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 13,
-                            color: AppColors.primary,
+                            color: isDamage ? AppColors.error : AppColors.primary,
                           ),
                         ),
                       ),
@@ -1605,13 +1806,15 @@ class TableOrderSummarySheet extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              item.itemName,
+                              isDamage && cleanNote.isNotEmpty
+                                  ? cleanNote
+                                  : item.itemName,
                               style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            if (cleanNote.isNotEmpty)
+                            if (!isDamage && cleanNote.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 2),
                                 child: Text(
@@ -1624,29 +1827,110 @@ class TableOrderSummarySheet extends StatelessWidget {
                                 ),
                               ),
                             const SizedBox(height: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDone
-                                    ? const Color(0xFFDCFCE7)
-                                    : const Color(0xFFFEF3C7),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                isDone
-                                    ? '✅ Bếp đã lên món'
-                                    : '⏳ Bếp đang chế biến',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDone
-                                      ? const Color(0xFF15803D)
-                                      : const Color(0xFFB45309),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDamage
+                                        ? AppColors.error.withAlpha(20)
+                                        : (isDone
+                                              ? const Color(0xFFDCFCE7)
+                                              : const Color(0xFFFEF3C7)),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    isDamage
+                                        ? '💥 Phụ thu hư hại'
+                                        : (isDone
+                                              ? '✅ Bếp đã lên món'
+                                              : '⏳ ${sla.elapsedMinutes}p/${sla.targetMinutes}p'),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDamage
+                                          ? AppColors.error
+                                          : (isDone
+                                                ? const Color(0xFF15803D)
+                                                : (sla.isOverdue
+                                                      ? AppColors.error
+                                                      : const Color(0xFFB45309))),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                if (!isDamage && !isDone && item.isUrged)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.deepOrange,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: const Text(
+                                      '🔥 Đã hối bếp',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                if (!isDamage &&
+                                    !isDone &&
+                                    sla.isWarningOrOverdue &&
+                                    accountId != null)
+                                  InkWell(
+                                    onTap: () async {
+                                      final changed =
+                                          await showModalBottomSheet<bool>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) => SlowDishRecoverySheet(
+                                          order: order,
+                                          targetItem: item,
+                                          accountId: accountId!,
+                                          userRole: userRole,
+                                        ),
+                                      );
+                                      if (changed == true && context.mounted) {
+                                        Navigator.pop(context);
+                                        onRefreshAfterOp?.call();
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.error.withAlpha(18),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: AppColors.error.withAlpha(70),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        sla.isOverdue
+                                            ? '⚠️ Trễ +${sla.overdueMinutes}p · Xử lý'
+                                            : '⚡ Hối / Xử lý',
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.error,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
@@ -1691,7 +1975,151 @@ class TableOrderSummarySheet extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+
+            // ── Nghiệp vụ bàn & sự cố (Chuyển/Gộp/Tách/Hư hại/Món chậm) ──
+            if (accountId != null) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    if (allTables.isNotEmpty && !isSecondaryMergedTable) ...[
+                      ActionChip(
+                        avatar: const Icon(Icons.swap_horiz_rounded, size: 16),
+                        label: const Text(
+                          'Chuyển bàn',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final ok = await showModalBottomSheet<bool>(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => TransferTableSheet(
+                              order: order,
+                              currentTable: table,
+                              allTables: allTables,
+                              accountId: accountId!,
+                            ),
+                          );
+                          if (ok == true && context.mounted) {
+                            Navigator.pop(context);
+                            onRefreshAfterOp?.call();
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    if (allTables.isNotEmpty && !isSecondaryMergedTable) ...[
+                      ActionChip(
+                        avatar: const Icon(Icons.merge_type_rounded, size: 16),
+                        label: const Text(
+                          'Gộp bàn',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final ok = await showModalBottomSheet<bool>(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => MergeTablesSheet(
+                              primaryOrder: order,
+                              primaryTable: table,
+                              allTables: allTables,
+                              accountId: accountId!,
+                            ),
+                          );
+                          if (ok == true && context.mounted) {
+                            Navigator.pop(context);
+                            onRefreshAfterOp?.call();
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    if (allTables.isNotEmpty) ...[
+                      ActionChip(
+                        avatar: const Icon(Icons.call_split_rounded, size: 16),
+                        label: const Text(
+                          'Tách bill',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final primaryTbl = allTables
+                                  .where((t) => t.tableId == order.tableId)
+                                  .firstOrNull ??
+                              table;
+                          final ok = await showModalBottomSheet<bool>(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => SplitOrderSheet(
+                              sourceOrder: order,
+                              sourceTable: primaryTbl,
+                              allTables: allTables,
+                              accountId: accountId!,
+                            ),
+                          );
+                          if (ok == true && context.mounted) {
+                            Navigator.pop(context);
+                            onRefreshAfterOp?.call();
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    if (isSecondaryMergedTable &&
+                        onUnmergeSecondary != null) ...[
+                      ActionChip(
+                        avatar: const Icon(Icons.link_off_rounded, size: 16),
+                        label: const Text(
+                          'Tách bàn phụ',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onUnmergeSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.broken_image_outlined,
+                        size: 16,
+                        color: AppColors.error,
+                      ),
+                      label: const Text(
+                        'Báo hư hại',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        final ok = await showModalBottomSheet<bool>(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (_) => ReportDamageSheet(
+                            branchId: table.branchId ?? order.branchId ?? 1,
+                            accountId: accountId!,
+                            userRole: userRole,
+                            tableId: table.tableId,
+                            tableName: table.tableName,
+                            orderId: order.orderId,
+                          ),
+                        );
+                        if (ok == true && context.mounted) {
+                          Navigator.pop(context);
+                          onRefreshAfterOp?.call();
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
 
             // ── Hai nút hành động chính chuẩn nhà hàng ──
             Row(

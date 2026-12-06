@@ -50,7 +50,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
 
     final authService = context.read<AuthService>();
-    final success = await authService.sendOtp(_emailController.text.trim());
+    final success = await authService.sendOtp(
+      _emailController.text.trim(),
+      forPasswordReset: true,
+    );
     
     if (!mounted) return;
     

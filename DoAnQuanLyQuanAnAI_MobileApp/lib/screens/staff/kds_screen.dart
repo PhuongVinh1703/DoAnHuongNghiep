@@ -13,6 +13,7 @@ import 'package:doanquanlyquananai_mobileapp/models/order/order_item.dart';
 import 'package:doanquanlyquananai_mobileapp/services/order_service.dart';
 import 'package:doanquanlyquananai_mobileapp/models/branch/branch.dart';
 import 'package:doanquanlyquananai_mobileapp/services/branch_service.dart';
+import 'package:doanquanlyquananai_mobileapp/services/slow_dish_service.dart';
 import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -128,7 +129,11 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
 
       if (!mounted) return;
       if (result.isSuccess) {
-        final newOrders = result.data ?? [];
+        final rawOrders = result.data ?? [];
+        // Loại bỏ vé chỉ có khoản phụ thu hư hại tài sản ([DAMAGE_FEE]), giữ vé có món ăn thật sự
+        final newOrders = rawOrders.where((o) {
+          return o.items.any((i) => !i.isDeleted && !i.isDamageFee);
+        }).toList();
 
         // Nhận diện đơn mới và khôi phục trạng thái món đã xong từ database
         final existingIds = _openOrders.map((o) => o.orderId).toSet();
@@ -153,6 +158,27 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
             _readyOrders.add(o.orderId);
           }
         }
+
+        // Ưu tiên vé có món [URGE] (hối bếp) hoặc quá SLA lên đầu danh sách KDS
+        int priorityScore(OrderModel o) {
+          if (_readyOrders.contains(o.orderId)) return -1000;
+          final active = o.items.where((i) => !i.isDeleted && !i.isDamageFee);
+          final hasUrge = active.any((i) => !i.isDone && i.isUrged);
+          final maxOverdue = active.fold<int>(0, (m, i) {
+            final sla = SlowDishService.evaluateItemSla(
+              i,
+              orderOpenedAt: o.openedAt,
+            );
+            return sla.overdueMinutes > m ? sla.overdueMinutes : m;
+          });
+          return (hasUrge ? 500 : 0) + maxOverdue;
+        }
+
+        newOrders.sort((a, b) {
+          final cmp = priorityScore(b).compareTo(priorityScore(a));
+          if (cmp != 0) return cmp;
+          return a.openedAt.compareTo(b.openedAt);
+        });
 
         setState(() {
           _openOrders = newOrders;
@@ -190,7 +216,9 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
   }
 
   bool _allItemsDone(OrderModel order) {
-    final active = order.items.where((i) => !i.isDeleted).toList();
+    final active = order.items
+        .where((i) => !i.isDeleted && !i.isDamageFee)
+        .toList();
     if (active.isEmpty) return false;
     final done = _doneItems[order.orderId] ?? {};
     return active.every((i) => done.contains(i.orderItemId));
@@ -288,12 +316,8 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
         }
       }
 
-      // Đánh dấu đơn hàng là [KDS_READY]
-      final newNote = AiTracker.buildUpdatedNote(
-        currentNote: currentOrder.note,
-        kitchenReady: true,
-      );
-      await _orderService.updateOrderNote(orderId, newNote);
+      // Đánh dấu đơn hàng là [KDS_READY] trên bản Note mới nhất để không ghi đè [BILL_REQ]/[AI:...]
+      await _orderService.patchOrderNote(orderId, kitchenReady: true);
     } catch (_) {}
 
     if (notify && mounted) {
@@ -331,12 +355,7 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
     AppHaptics.light();
     setState(() => _readyOrders.remove(orderId));
     try {
-      final currentOrder = _openOrders.firstWhere((o) => o.orderId == orderId);
-      final newNote = AiTracker.buildUpdatedNote(
-        currentNote: currentOrder.note,
-        kitchenReady: false,
-      );
-      await _orderService.updateOrderNote(orderId, newNote);
+      await _orderService.patchOrderNote(orderId, kitchenReady: false);
     } catch (_) {}
   }
 
@@ -802,7 +821,9 @@ class _KdsTicketCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeItems = order.items.where((i) => !i.isDeleted).toList();
+    final activeItems = order.items
+        .where((i) => !i.isDeleted && !i.isDamageFee)
+        .toList();
     final completedCount = activeItems
         .where((i) => doneItemIds.contains(i.orderItemId))
         .length;
@@ -872,12 +893,17 @@ class _KdsTicketCard extends StatelessWidget {
 
           const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
 
-          // ── Danh sách từng món ăn (Có nút Báo lên món độc lập) ───────────
+          // ── Danh sách từng món ăn (Có SLA + Báo lên món độc lập) ───────────
           ...activeItems.map((item) {
             final isItemDone = doneItemIds.contains(item.orderItemId);
+            final sla = SlowDishService.evaluateItemSla(
+              item,
+              orderOpenedAt: order.openedAt,
+            );
             return _KdsItemRow(
               item: item,
               isDone: isItemDone,
+              sla: sla,
               onToggleReady: () => onToggleItemReady(item),
             );
           }),
@@ -1187,17 +1213,25 @@ class _KdsTicketCard extends StatelessWidget {
 class _KdsItemRow extends StatelessWidget {
   final OrderItem item;
   final bool isDone;
+  final DishSlaInfo sla;
   final VoidCallback onToggleReady;
 
   const _KdsItemRow({
     required this.item,
     required this.isDone,
+    required this.sla,
     required this.onToggleReady,
   });
 
   @override
   Widget build(BuildContext context) {
     final cleanItemNote = AiTracker.cleanDisplayNote(item.note);
+    final isUrged = !isDone && item.isUrged;
+    final slaColor = sla.isOverdue
+        ? AppColors.error
+        : (sla.status == DishSlaStatus.warning
+            ? const Color(0xFFD97706)
+            : const Color(0xFF0369A1));
 
     return InkWell(
       onTap: () {
@@ -1265,6 +1299,54 @@ class _KdsItemRow extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (!isDone) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: slaColor.withAlpha(22),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            sla.isOverdue
+                                ? 'Trễ +${sla.overdueMinutes}p (SLA ${sla.targetMinutes}p)'
+                                : '${sla.elapsedMinutes}p / SLA ${sla.targetMinutes}p',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: slaColor,
+                            ),
+                          ),
+                        ),
+                        if (isUrged)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.deepOrange,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              '🔥 HỐI BẾP',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (cleanItemNote.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Container(

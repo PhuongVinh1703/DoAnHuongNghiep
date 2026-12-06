@@ -162,10 +162,49 @@ class DashboardProvider extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Xóa toàn bộ dữ liệu cache khi đăng xuất
+  void clear() {
+    _debounceTimer?.cancel();
+    if (_realtimeChannel != null) {
+      Supabase.instance.client.removeChannel(_realtimeChannel!);
+      _realtimeChannel = null;
+    }
+    summary = null;
+    topItems = [];
+    revenueDays = [];
+    isLoading = false;
+    errorMessage = null;
+    fromDate = null;
+    toDate = null;
+    _lastBranchId = null;
+    notifyListeners();
+  }
+
+  static String? _formatRangeStartUtc(DateTime? dt) {
+    if (dt == null) return null;
+    final localStart = DateTime(dt.year, dt.month, dt.day, 0, 0, 0);
+    return localStart.toUtc().toIso8601String();
+  }
+
+  static String? _formatRangeEndUtc(DateTime? dt) {
+    if (dt == null) return null;
+    final isMidnight =
+        dt.hour == 0 &&
+        dt.minute == 0 &&
+        dt.second == 0 &&
+        dt.millisecond == 0 &&
+        dt.microsecond == 0;
+    final localEnd = isMidnight
+        ? DateTime(dt.year, dt.month, dt.day, 23, 59, 59, 999)
+        : dt.toLocal();
+    return localEnd.toUtc().toIso8601String();
+  }
+
   Future<void> loadDashboardData({
     int? branchId,
     DateTime? from,
     DateTime? to,
+    bool resetDates = false,
     bool showLoading = true,
   }) async {
     _lastBranchId = branchId;
@@ -177,26 +216,33 @@ class DashboardProvider extends ChangeNotifier {
       notifyListeners();
     }
 
+    if (resetDates) {
+      fromDate = null;
+      toDate = null;
+    }
     if (from != null) fromDate = from;
     if (to != null) toDate = to;
+
+    final fromQuery = _formatRangeStartUtc(fromDate);
+    final toQuery = _formatRangeEndUtc(toDate);
 
     try {
       final svc = DashboardService();
       // Tải song song cả 3 báo cáo để tối ưu hiệu năng
       final results = await Future.wait([
         svc.getSummary(
-          from: fromDate?.toIso8601String(),
-          to: toDate?.toIso8601String(),
+          from: fromQuery,
+          to: toQuery,
           branchId: branchId,
         ),
         svc.getTopItems(
-          from: fromDate?.toIso8601String(),
-          to: toDate?.toIso8601String(),
+          from: fromQuery,
+          to: toQuery,
           branchId: branchId,
         ),
         svc.getRevenueByDay(
-          from: fromDate?.toIso8601String(),
-          to: toDate?.toIso8601String(),
+          from: fromQuery,
+          to: toQuery,
           branchId: branchId,
         ),
       ]);

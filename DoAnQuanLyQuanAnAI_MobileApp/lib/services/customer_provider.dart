@@ -164,4 +164,15 @@ class CustomerProvider with ChangeNotifier {
       notifyListeners();
     }
   }
+
+  void clear() {
+    _currentCustomer = null;
+    _rewards = [];
+    _activeVouchers.clear();
+    _activeCampaigns = [];
+    _transactions = [];
+    _isLoading = false;
+    _error = '';
+    notifyListeners();
+  }
 }

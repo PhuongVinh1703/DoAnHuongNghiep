@@ -4,6 +4,10 @@ class AiTracker {
   static const String billReqTag = '[BILL_REQ]';
   static const String kdsReadyTag = '[KDS_READY]';
   static const String itemDoneTag = '[DONE]';
+  static const String itemCookingTag = '[COOKING]';
+  static const String itemUrgeTag = '[URGE]';
+  static const String itemSlowCompTag = '[SLOW_COMP]';
+  static const String itemDamageFeeTag = '[DAMAGE_FEE]';
 
   DateTime? _orderStartTime;
   DateTime? _confirmTime;
@@ -182,14 +186,126 @@ class AiTracker {
     return note.contains(itemDoneTag);
   }
 
-  /// Gán hoặc gỡ tag [DONE] cho ghi chú của món ăn
-  static String setItemDone(String? currentNote, bool isDone) {
+  /// Kiểm tra món ăn đang ở trạng thái Bếp đang nấu
+  static bool isItemCooking(String? note) {
+    if (note == null || note.isEmpty) return false;
+    return note.contains(itemCookingTag) && !isItemDone(note);
+  }
+
+  /// Kiểm tra món ăn có đang bị Phục vụ bấm hối bếp không
+  static bool isItemUrged(String? note) {
+    if (note == null || note.isEmpty) return false;
+    return note.contains(itemUrgeTag) && !isItemDone(note);
+  }
+
+  /// Kiểm tra món bị hủy do quá SLA (không tính là gian lận)
+  static bool isSlowCompItem(String? note) {
+    if (note == null || note.isEmpty) return false;
+    return note.contains(itemSlowCompTag);
+  }
+
+  /// Kiểm tra dòng OrderItem có phải phụ thu hư hại tài sản không
+  static bool isDamageFeeItem(String? note) {
+    if (note == null || note.isEmpty) return false;
+    return note.contains(itemDamageFeeTag);
+  }
+
+  /// Trích xuất danh sách ID bàn phụ đang được gộp vào đơn này ([MERGED_TABLES:4,5])
+  static List<int> extractMergedTableIds(String? note) {
+    if (note == null || note.isEmpty) return const [];
+    final match = RegExp(r'\[MERGED_TABLES:([^\]]+)\]').firstMatch(note);
+    if (match == null) return const [];
+    return (match.group(1) ?? '')
+        .split(',')
+        .map((s) => int.tryParse(s.trim()))
+        .whereType<int>()
+        .toSet()
+        .toList();
+  }
+
+  static String formatMergedTablesTag(List<int> ids) {
+    final unique = ids.toSet().toList()..sort();
+    if (unique.isEmpty) return '';
+    return '[MERGED_TABLES:${unique.join(',')}]';
+  }
+
+  /// Trích xuất OrderId đích nếu đơn này đã được gộp sang đơn khác
+  static int? extractMergedIntoOrderId(String? note) {
+    if (note == null || note.isEmpty) return null;
+    final match = RegExp(r'\[MERGED_INTO:(\d+)\]').firstMatch(note);
+    return match != null ? int.tryParse(match.group(1) ?? '') : null;
+  }
+
+  /// Trích xuất % giảm giá bồi hoàn món chậm ([SLACOMP:10])
+  static double extractSlaCompPercent(String? note) {
+    if (note == null || note.isEmpty) return 0.0;
+    final match = RegExp(r'\[SLACOMP:([0-9]+(?:\.[0-9]+)?)\]').firstMatch(note);
+    if (match == null) return 0.0;
+    return (double.tryParse(match.group(1) ?? '0') ?? 0.0).clamp(0.0, 50.0);
+  }
+
+  static String formatSlaCompTag(double pct) {
+    if (pct <= 0) return '';
+    final formatted = pct == pct.roundToDouble()
+        ? pct.toInt().toString()
+        : pct.toStringAsFixed(1);
+    return '[SLACOMP:$formatted]';
+  }
+
+  /// Trích xuất số lần gộp/tách bàn trong phiên ([MS_CNT:n])
+  static int extractMergeSplitCount(String? note) {
+    if (note == null || note.isEmpty) return 0;
+    final match = RegExp(r'\[MS_CNT:(\d+)\]').firstMatch(note);
+    return match != null ? (int.tryParse(match.group(1) ?? '0') ?? 0) : 0;
+  }
+
+  static String _preserveItemStatusTags(
+    String? currentNote, {
+    bool? isDone,
+    bool? isCooking,
+    bool? isUrged,
+    bool? isSlowComp,
+    bool? isDamageFee,
+  }) {
     final clean = cleanDisplayNote(currentNote);
-    if (isDone) {
-      return clean.isEmpty ? itemDoneTag : '$clean $itemDoneTag';
-    } else {
-      return clean;
-    }
+    final done = isDone ?? isItemDone(currentNote);
+    final cooking = done ? false : (isCooking ?? isItemCooking(currentNote));
+    final urged = done ? false : (isUrged ?? isItemUrged(currentNote));
+    final slowComp = isSlowComp ?? isSlowCompItem(currentNote);
+    final damageFee = isDamageFee ?? isDamageFeeItem(currentNote);
+
+    final parts = <String>[];
+    if (clean.isNotEmpty) parts.add(clean);
+    if (damageFee) parts.add(itemDamageFeeTag);
+    if (slowComp) parts.add(itemSlowCompTag);
+    if (urged) parts.add(itemUrgeTag);
+    if (cooking) parts.add(itemCookingTag);
+    if (done) parts.add(itemDoneTag);
+    return parts.join(' ').trim();
+  }
+
+  /// Gán hoặc gỡ tag [DONE] cho ghi chú của món ăn (khi xong sẽ tự xóa [COOKING] & [URGE])
+  static String setItemDone(String? currentNote, bool isDone) {
+    return _preserveItemStatusTags(
+      currentNote,
+      isDone: isDone,
+      isCooking: isDone ? false : null,
+      isUrged: isDone ? false : null,
+    );
+  }
+
+  /// Gán hoặc gỡ tag [COOKING] cho ghi chú của món ăn
+  static String setItemCooking(String? currentNote, bool cooking) {
+    return _preserveItemStatusTags(
+      currentNote,
+      isDone: cooking ? false : null,
+      isCooking: cooking,
+    );
+  }
+
+  /// Gán hoặc gỡ tag [URGE] (hối bếp) cho ghi chú của món ăn
+  static String setItemUrged(String? currentNote, bool urged) {
+    return _preserveItemStatusTags(currentNote, isUrged: urged);
   }
 
   /// Xóa sạch các tag kỹ thuật để hiển thị ghi chú món sạch đẹp cho khách và nhân viên
@@ -198,29 +314,57 @@ class AiTracker {
     return note
         .replaceAll(RegExp(r'\[AI:[^\]]*\]'), '')
         .replaceAll(RegExp(r'\[CUS_PHONE:[^\]]*\]'), '')
+        .replaceAll(RegExp(r'\[MERGED_TABLES:[^\]]*\]'), '')
+        .replaceAll(RegExp(r'\[MERGED_INTO:[^\]]*\]'), '')
+        .replaceAll(RegExp(r'\[SLACOMP:[^\]]*\]'), '')
+        .replaceAll(RegExp(r'\[MS_CNT:[^\]]*\]'), '')
         .replaceAll(billReqTag, '')
         .replaceAll(kdsReadyTag, '')
         .replaceAll(itemDoneTag, '')
+        .replaceAll(itemCookingTag, '')
+        .replaceAll(itemUrgeTag, '')
+        .replaceAll(itemSlowCompTag, '')
+        .replaceAll(itemDamageFeeTag, '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
 
-  /// Ghép lại ghi chú của khách với các tag trạng thái, SĐT khách đặt bàn và chỉ số AI
+  /// Ghép lại ghi chú của khách với các tag trạng thái, bàn gộp, bồi hoàn SLA, SĐT khách và chỉ số AI
   static String buildUpdatedNote({
     String? currentNote,
     bool? requestPayment,
     bool? kitchenReady,
     String? customerPhone,
     AiTracker? tracker,
+    List<int>? mergedTableIds,
+    double? slaCompPercent,
+    int? mergeSplitCount,
   }) {
     final cleanText = cleanDisplayNote(currentNote);
     final bool reqPay = requestPayment ?? isPaymentRequested(currentNote);
     final bool kdsDone = kitchenReady ?? isKitchenReady(currentNote);
     final String? phone = customerPhone ?? extractCustomerPhone(currentNote);
+    final List<int> mergedIds =
+        mergedTableIds ?? extractMergedTableIds(currentNote);
+    final double slaPct = slaCompPercent ?? extractSlaCompPercent(currentNote);
+    final int msCount = mergeSplitCount ?? extractMergeSplitCount(currentNote);
+    final int? mergedInto = extractMergedIntoOrderId(currentNote);
 
     final tags = <String>[];
     if (phone != null && phone.isNotEmpty) {
       tags.add(formatCustomerPhoneTag(phone));
+    }
+    if (mergedIds.isNotEmpty) {
+      tags.add(formatMergedTablesTag(mergedIds));
+    }
+    if (mergedInto != null) {
+      tags.add('[MERGED_INTO:$mergedInto]');
+    }
+    if (slaPct > 0) {
+      tags.add(formatSlaCompTag(slaPct));
+    }
+    if (msCount > 0) {
+      tags.add('[MS_CNT:$msCount]');
     }
     if (reqPay) {
       tags.add(billReqTag);

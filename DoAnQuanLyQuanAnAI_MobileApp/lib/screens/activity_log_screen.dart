@@ -6,6 +6,7 @@ import 'package:doanquanlyquananai_mobileapp/theme/app_theme.dart';
 import 'package:doanquanlyquananai_mobileapp/services/auth_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/customer_provider.dart';
 import 'package:doanquanlyquananai_mobileapp/services/order_service.dart';
+import 'package:doanquanlyquananai_mobileapp/services/action_log_service.dart';
 
 class LogItem {
   final String title;
@@ -110,10 +111,37 @@ class _ActivityLogScreenState extends State<ActivityLogScreen> {
       _logs = tempLogs;
     } else {
       final realLogs = <LogItem>[];
+      final fmt = DateFormat('dd/MM/yyyy HH:mm');
+      try {
+        final actionRes = await ActionLogService().getActionLogs(limit: 20);
+        if (actionRes.isSuccess && actionRes.data != null) {
+          for (final log in actionRes.data!) {
+            final reason = log.details['reason']?.toString();
+            final detailStr = (reason != null && reason.isNotEmpty)
+                ? reason
+                : (log.details['summary']?.toString() ??
+                      'Đơn #${log.orderId ?? '-'} · NV #${log.accountId}');
+            realLogs.add(LogItem(
+              title: ActionLogType.label(log.actionType),
+              description: detailStr,
+              timestamp: fmt.format(log.timestamp),
+              icon: log.actionType == ActionLogType.damageReport ||
+                      log.actionType == ActionLogType.damageApproveReject
+                  ? Icons.broken_image_outlined
+                  : (log.actionType == ActionLogType.slowDishRecovery ||
+                          log.actionType == ActionLogType.urgeKitchen
+                      ? Icons.schedule_rounded
+                      : Icons.swap_horiz_rounded),
+              color: log.isFlagged ? Colors.red : AppColors.primary,
+              category: 'service',
+            ));
+          }
+        }
+      } catch (_) {}
+
       try {
         final ordRes = await OrderService().getOrders(pageSize: 10);
         if (ordRes.isSuccess && ordRes.data != null) {
-          final fmt = DateFormat('dd/MM/yyyy HH:mm');
           for (final o in ordRes.data!.take(6)) {
             final statusText = o.status == 1
                 ? 'Đã thanh toán'
@@ -133,9 +161,12 @@ class _ActivityLogScreenState extends State<ActivityLogScreen> {
           }
         }
       } catch (_) {}
-      realLogs.addAll(_getEmployeeLogs(user.role));
+      if (realLogs.isEmpty) {
+        realLogs.addAll(_getEmployeeLogs(user.role));
+      }
       _logs = realLogs;
     }
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 

@@ -130,28 +130,53 @@ class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.onPrimary,
+          disabledBackgroundColor: const Color(0xFFD6DCE5),
+          disabledForegroundColor: const Color(0xFF475569),
+          minimumSize: const Size(64, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusMd),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
           elevation: 0,
           textStyle: GoogleFonts.plusJakartaSans(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
+          ),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          foregroundColor: AppColors.onPrimary,
+          disabledBackgroundColor: const Color(0xFFD6DCE5),
+          disabledForegroundColor: const Color(0xFF475569),
+          minimumSize: const Size(64, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radiusMd),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+          textStyle: GoogleFonts.plusJakartaSans(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.primary,
+          disabledForegroundColor: const Color(0xFF64748B),
+          minimumSize: const Size(64, 48),
           side: const BorderSide(color: AppColors.primary, width: 1.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusMd),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
           textStyle: GoogleFonts.plusJakartaSans(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
           ),
         ),
       ),
@@ -199,10 +224,33 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         shape: const StadiumBorder(),
-        backgroundColor: AppColors.surfaceContainerHigh,
+        backgroundColor: const Color(0xFFF3F4F6),
+        selectedColor: const Color(0xFFFFDFD2),
+        secondarySelectedColor: const Color(0xFFFFDFD2),
+        disabledColor: const Color(0xFFE2E8F0),
+        checkmarkColor: AppColors.primaryDark,
+        iconTheme: const IconThemeData(
+          color: AppColors.primary,
+          size: 16,
+        ),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return const BorderSide(color: Color(0xFFCBD5E1), width: 1.0);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: AppColors.primary, width: 1.5);
+          }
+          return const BorderSide(color: Color(0xFF94A3B8), width: 1.1);
+        }),
         labelStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 12,
+          fontSize: 12.5,
           fontWeight: FontWeight.w600,
+          color: AppColors.onSurface,
+        ),
+        secondaryLabelStyle: GoogleFonts.plusJakartaSans(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primaryDark,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       ),

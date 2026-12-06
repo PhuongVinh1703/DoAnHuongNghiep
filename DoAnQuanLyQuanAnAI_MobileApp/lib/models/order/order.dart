@@ -1,3 +1,4 @@
+import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'order_item.dart';
 
 class OrderModel {
@@ -13,6 +14,9 @@ class OrderModel {
   final double subtotal;
   final List<OrderItem> items;
   final int? branchId;
+
+  List<int> get mergedTableIds => AiTracker.extractMergedTableIds(note);
+  double get slaCompPercent => AiTracker.extractSlaCompPercent(note);
 
   OrderModel({
     required this.orderId,

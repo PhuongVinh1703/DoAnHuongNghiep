@@ -1,15 +1,44 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:doanquanlyquananai_mobileapp/models/table/dining_table.dart';
+import 'package:doanquanlyquananai_mobileapp/models/order/order_item.dart';
 import 'package:doanquanlyquananai_mobileapp/models/reservation/reservation.dart';
 import 'package:doanquanlyquananai_mobileapp/services/table_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/order_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/reservation_service.dart';
+import 'package:doanquanlyquananai_mobileapp/services/slow_dish_service.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/error_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+class TableLiveSummary {
+  final int orderId;
+  final DateTime openedAt;
+  final double subtotal;
+  final int totalItems;
+  final int doneItems;
+  final int overdueItems;
+  final bool isBillRequested;
+  final bool isKitchenReady;
+
+  const TableLiveSummary({
+    required this.orderId,
+    required this.openedAt,
+    required this.subtotal,
+    required this.totalItems,
+    required this.doneItems,
+    required this.overdueItems,
+    required this.isBillRequested,
+    required this.isKitchenReady,
+  });
+}
 
 class TableProvider extends ChangeNotifier {
   List<DiningTable> _tables = [];
   Map<int, Reservation> _reservationsByTable = {};
+  Map<int, int> _secondaryToPrimaryTableId = {};
+  Map<int, List<String>> _mergedTableNamesByPrimary = {};
+  Map<int, TableLiveSummary> _liveSummariesByTable = {};
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -22,8 +51,28 @@ class TableProvider extends ChangeNotifier {
   /// Lấy thông tin phiếu đặt bàn gần nhất của một bàn (nếu có)
   Reservation? getReservationForTable(int tableId) => _reservationsByTable[tableId];
 
+  /// Nếu `tableId` là bàn phụ đang được gộp vào đơn khác, trả về ID bàn chính
+  int? getPrimaryTableIdFor(int tableId) => _secondaryToPrimaryTableId[tableId];
+
+  /// Danh sách tên các bàn phụ đang gộp vào bàn chính `tableId`
+  List<String> getMergedTableNames(int tableId) =>
+      _mergedTableNamesByPrimary[tableId] ?? const [];
+
+  /// Lấy thông tin live (tổng tiền, tiến độ bếp, thời gian mở, báo bill) của bàn đang có khách
+  TableLiveSummary? getLiveSummaryForTable(int tableId) =>
+      _liveSummariesByTable[tableId];
+
   int? _currentBranchId;
   RealtimeChannel? _realtimeChannel;
+  Timer? _realtimeDebounce;
+  bool _pendingReload = false;
+
+  void _scheduleRealtimeLoad() {
+    _realtimeDebounce?.cancel();
+    _realtimeDebounce = Timer(const Duration(milliseconds: 350), () {
+      loadTables(branchId: _currentBranchId, showLoading: false);
+    });
+  }
 
   void _subscribeRealtime() {
     if (_realtimeChannel != null) return;
@@ -33,37 +82,69 @@ class TableProvider extends ChangeNotifier {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'DiningTables',
-          callback: (payload) {
-            loadTables(branchId: _currentBranchId, showLoading: false);
-          },
+          callback: (_) => _scheduleRealtimeLoad(),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'Reservations',
-          callback: (payload) {
-            loadTables(branchId: _currentBranchId, showLoading: false);
-          },
+          callback: (_) => _scheduleRealtimeLoad(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'Orders',
+          callback: (_) => _scheduleRealtimeLoad(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'OrderItems',
+          callback: (_) => _scheduleRealtimeLoad(),
         );
     _realtimeChannel!.subscribe();
   }
 
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
     if (_realtimeChannel != null) {
       Supabase.instance.client.removeChannel(_realtimeChannel!);
     }
     super.dispose();
   }
 
+  /// Xóa dữ liệu cache khi đăng xuất
+  void clear() {
+    _realtimeDebounce?.cancel();
+    _realtimeDebounce = null;
+    if (_realtimeChannel != null) {
+      Supabase.instance.client.removeChannel(_realtimeChannel!);
+      _realtimeChannel = null;
+    }
+    _tables = [];
+    _reservationsByTable = {};
+    _secondaryToPrimaryTableId = {};
+    _mergedTableNamesByPrimary = {};
+    _liveSummariesByTable = {};
+    _isLoading = false;
+    _pendingReload = false;
+    _errorMessage = null;
+    _currentBranchId = null;
+    notifyListeners();
+  }
+
   Future<void> loadTables({int? branchId, bool showLoading = true}) async {
     _currentBranchId = branchId;
     _subscribeRealtime();
 
-    if (_isLoading) return;
+    if (_isLoading) {
+      _pendingReload = true;
+      return;
+    }
 
+    _isLoading = true;
     if (showLoading) {
-      _isLoading = true;
       _errorMessage = null;
       notifyListeners();
     }
@@ -83,6 +164,7 @@ class TableProvider extends ChangeNotifier {
           final resResult = await ReservationService().getReservations(
             status: 1,
             branchId: branchId,
+            pageSize: 500,
           );
           if (resResult.isSuccess && resResult.data != null) {
             final now = DateTime.now();
@@ -112,15 +194,15 @@ class TableProvider extends ChangeNotifier {
           }
         } catch (_) {}
 
-        // 2. Tự động đối chiếu trạng thái bàn với Order đang mở & Lịch đặt bàn trong khung giờ
+        // 2. Đối chiếu trạng thái bàn với TOÀN BỘ Order đang mở của chi nhánh (không bị cắt ở mốc 50 đơn)
         try {
           final orderService = OrderService();
-          final ordersResult = await orderService.getOrders(status: 0);
+          final openTableIdsRes = await orderService.getAllOpenOrderTableIds(
+            branchId: branchId,
+          );
 
-          if (ordersResult.isSuccess && ordersResult.data != null) {
-            final List<int> occupiedTableIds = ordersResult.data!
-                .map((o) => o.tableId)
-                .toList();
+          if (openTableIdsRes.isSuccess && openTableIdsRes.data != null) {
+            final Set<int> occupiedTableIds = openTableIdsRes.data!;
 
             for (int i = 0; i < fetchedTables.length; i++) {
               final table = fetchedTables[i];
@@ -183,6 +265,99 @@ class TableProvider extends ChangeNotifier {
 
         _reservationsByTable = nextResMap;
         _tables = fetchedTables;
+
+        // 3. Ánh xạ thông tin nhóm bàn gộp & thống kê live (tổng tiền, tiến độ bếp, món trễ, báo bill)
+        final nextSecToPrimary = <int, int>{};
+        final nextMergedNames = <int, List<String>>{};
+        final nextSummaries = <int, TableLiveSummary>{};
+        try {
+          var liveQuery = Supabase.instance.client
+              .from('Orders')
+              .select(
+                'OrderId, TableId, OpenedAt, Note, OrderItems(OrderItemId, ItemId, Quantity, UnitPrice, Note, AddedAt, IsDeleted, MenuItems(CategoryId)), DiningTables!inner(BranchId)',
+              )
+              .eq('Status', 0);
+          if (branchId != null) {
+            liveQuery = liveQuery.eq('DiningTables.BranchId', branchId);
+          }
+          final openRows = await liveQuery.order('OpenedAt', ascending: false);
+
+          final tableNameById = {
+            for (final t in fetchedTables) t.tableId: t.tableName,
+          };
+
+          for (final row in (openRows as List)) {
+            final primaryId = (row['TableId'] as num?)?.toInt();
+            final orderId = (row['OrderId'] as num?)?.toInt();
+            if (primaryId == null || orderId == null) continue;
+
+            final note = row['Note']?.toString();
+            final openedAt = DateTime.tryParse(
+                  (row['OpenedAt'] ?? '').toString(),
+                ) ??
+                DateTime.now();
+
+            final rawItems = (row['OrderItems'] as List? ?? [])
+                .where((i) => i is Map && i['IsDeleted'] != true)
+                .map((i) => OrderItem.fromJson(Map<String, dynamic>.from(i as Map)))
+                .toList();
+
+            double subtotal = 0.0;
+            int totalFoodItems = 0;
+            int doneFoodItems = 0;
+            int overdueFoodItems = 0;
+
+            for (final item in rawItems) {
+              subtotal += item.lineTotal;
+              if (item.isDamageFee) continue;
+              totalFoodItems++;
+              if (item.isDone) {
+                doneFoodItems++;
+              } else {
+                final sla = SlowDishService.evaluateItemSla(
+                  item,
+                  orderOpenedAt: openedAt,
+                );
+                if (sla.isOverdue) overdueFoodItems++;
+              }
+            }
+
+            final summary = TableLiveSummary(
+              orderId: orderId,
+              openedAt: openedAt,
+              subtotal: subtotal,
+              totalItems: totalFoodItems,
+              doneItems: doneFoodItems,
+              overdueItems: overdueFoodItems,
+              isBillRequested: AiTracker.isPaymentRequested(note),
+              isKitchenReady: AiTracker.isKitchenReady(note) ||
+                  (totalFoodItems > 0 && doneFoodItems == totalFoodItems),
+            );
+
+            final existingPrimary = nextSummaries[primaryId];
+            if (existingPrimary == null ||
+                (existingPrimary.totalItems == 0 && summary.totalItems > 0)) {
+              nextSummaries[primaryId] = summary;
+            }
+
+            final secIds = AiTracker.extractMergedTableIds(note);
+            if (secIds.isNotEmpty) {
+              final names = <String>[];
+              for (final sid in secIds) {
+                if (sid == primaryId) continue;
+                nextSecToPrimary[sid] = primaryId;
+                nextSummaries.putIfAbsent(sid, () => summary);
+                names.add(tableNameById[sid] ?? 'Bàn #$sid');
+              }
+              if (names.isNotEmpty) {
+                nextMergedNames[primaryId] = names;
+              }
+            }
+          }
+        } catch (_) {}
+        _secondaryToPrimaryTableId = nextSecToPrimary;
+        _mergedTableNamesByPrimary = nextMergedNames;
+        _liveSummariesByTable = nextSummaries;
       } else {
         _errorMessage = tableResult.error ?? 'Lỗi khi tải danh sách bàn';
       }
@@ -191,6 +366,10 @@ class TableProvider extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+      if (_pendingReload) {
+        _pendingReload = false;
+        loadTables(branchId: _currentBranchId, showLoading: false);
+      }
     }
   }
 

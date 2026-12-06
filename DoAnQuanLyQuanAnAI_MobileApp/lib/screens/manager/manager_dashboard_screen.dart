@@ -18,6 +18,7 @@ import 'package:doanquanlyquananai_mobileapp/screens/manager/discount_management
 import 'package:doanquanlyquananai_mobileapp/screens/manager/reservation_manage_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/manager/branch_management_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/manager/table_management_screen.dart';
+import 'package:doanquanlyquananai_mobileapp/screens/manager/damage_management_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/staff_main_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/cashier_main_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/kds_screen.dart';
@@ -1773,6 +1774,13 @@ class _NavGrid extends StatelessWidget {
         'color': const Color(0xFFD32F2F),
         'bg': const Color(0xFFFFEBEE),
       },
+      {
+        'icon': Icons.broken_image_outlined,
+        'label': 'Hư hại TS',
+        'route': '/damages',
+        'color': const Color(0xFFB45309),
+        'bg': const Color(0xFFFEF3C7),
+      },
       if (isAdmin)
         {
           'icon': Icons.card_giftcard_rounded,
@@ -1866,6 +1874,13 @@ class _NavGrid extends StatelessWidget {
                 Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const CashierMainScreen()),
+                ).then((_) => loadDashboardData());
+              } else if (route == '/damages') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const DamageManagementScreen(),
+                  ),
                 ).then((_) => loadDashboardData());
               }
             },

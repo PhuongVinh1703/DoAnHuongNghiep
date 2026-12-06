@@ -393,29 +393,30 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: isSelected
-              ? (isHighlight ? Colors.amber[700] : AppColors.primary)
+              ? (isHighlight ? Colors.amber[800] : AppColors.primary)
               : (isHighlight
-                    ? Colors.amber.withAlpha(30)
-                    : AppColors.surfaceContainerHigh),
+                    ? const Color(0xFFFEF3C7)
+                    : const Color(0xFFF3F4F6)),
           borderRadius: BorderRadius.circular(AppTheme.radiusFull),
           border: Border.all(
             color: isSelected
-                ? (isHighlight ? Colors.amber[800]! : AppColors.primary)
+                ? (isHighlight ? Colors.amber[900]! : AppColors.primary)
                 : (isHighlight
-                      ? Colors.amber.withAlpha(120)
-                      : AppColors.outlineVariant),
+                      ? Colors.amber[700]!
+                      : const Color(0xFF94A3B8)),
+            width: isSelected ? 1.4 : 1.1,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 12.5,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
             color: isSelected
                 ? Colors.white
                 : (isHighlight
-                      ? Colors.amber[900]
-                      : AppColors.onSurfaceVariant),
+                      ? const Color(0xFF78350F)
+                      : AppColors.onSurface),
           ),
         ),
       ),

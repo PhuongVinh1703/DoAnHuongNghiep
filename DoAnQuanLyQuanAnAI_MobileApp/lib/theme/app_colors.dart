@@ -18,7 +18,7 @@ class AppColors {
   static const Color secondary = Color(0xFF735C00);
   static const Color onSecondary = Color(0xFFFFFFFF);
   static const Color secondaryContainer = Color(0xFFFED023);
-  static const Color onSecondaryContainer = Color(0xFF6F5900);
+  static const Color onSecondaryContainer = Color(0xFF4A3B00);
   static const Color secondaryFixed = Color(0xFFFFE084);
   static const Color secondaryFixedDim = Color(0xFFEEC209);
 

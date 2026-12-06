@@ -33,27 +33,40 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    
-    final auth = context.read<AuthService>();
+    if (_isLoading || !_formKey.currentState!.validate()) return;
 
-    final accountIdStr = await SecureStorage.getUserId();
-    if (accountIdStr == null) return;
+    final auth = context.read<AuthService>();
+    int? parsedAccountId = auth.currentUser?.accountId;
+    if (parsedAccountId == null) {
+      final accountIdStr = await SecureStorage.getUserId();
+      parsedAccountId = accountIdStr != null ? int.tryParse(accountIdStr) : null;
+    }
+    if (!mounted) return;
+    if (parsedAccountId == null) {
+      AppSnackbar.showError(
+        context,
+        'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.',
+      );
+      return;
+    }
 
     setState(() => _isLoading = true);
     final ok = await auth.changePassword(
-      accountId: int.parse(accountIdStr),
-      oldPassword: _oldCtrl.text.trim(),
-      newPassword: _newCtrl.text.trim(),
+      accountId: parsedAccountId,
+      oldPassword: _oldCtrl.text,
+      newPassword: _newCtrl.text,
     );
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
-    if (!mounted) return;
     if (ok) {
       AppSnackbar.showSuccess(context, 'Đổi mật khẩu thành công!');
       Navigator.pop(context);
     } else {
-      AppSnackbar.showError(context, auth.errorMessage ?? 'Mật khẩu cũ không đúng. Vui lòng thử lại.');
+      AppSnackbar.showError(
+        context,
+        auth.errorMessage ?? 'Mật khẩu cũ không đúng. Vui lòng thử lại.',
+      );
     }
   }
 

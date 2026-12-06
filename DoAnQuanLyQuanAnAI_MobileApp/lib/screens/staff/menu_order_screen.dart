@@ -1142,20 +1142,21 @@ class _ItemModifierSheetState extends State<_ItemModifierSheet> {
                     });
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     decoration: BoxDecoration(
-                      color: isSelected ? AppColors.primary : AppColors.surfaceContainerHigh,
+                      color: isSelected ? AppColors.primary : const Color(0xFFF3F4F6),
                       borderRadius: BorderRadius.circular(AppTheme.radiusFull),
                       border: Border.all(
-                        color: isSelected ? AppColors.primary : AppColors.outlineVariant,
+                        color: isSelected ? AppColors.primary : const Color(0xFF94A3B8),
+                        width: isSelected ? 1.4 : 1.1,
                       ),
                     ),
                     child: Text(
                       tag,
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isSelected ? Colors.white : AppColors.onSurfaceVariant,
+                        fontSize: 12.5,
+                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                        color: isSelected ? Colors.white : AppColors.onSurface,
                       ),
                     ),
                   ),

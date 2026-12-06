@@ -22,6 +22,7 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
   Alert? _alert;
   bool _isLoading = true;
   bool _isResolving = false;
+  bool _isSendingFeedback = false;
 
   @override
   void initState() {
@@ -59,13 +60,23 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
   }
 
   Future<void> _sendFeedback(bool isFalsePositive) async {
+    if (_isSendingFeedback || _isResolving) return;
+    setState(() => _isSendingFeedback = true);
     final result = await _svc.sendFeedback(
       alertId: widget.alertId,
       isFalsePositive: isFalsePositive,
       note: _noteCtrl.text.trim(),
     );
+    if (!mounted) return;
+    setState(() => _isSendingFeedback = false);
     result.fold(
-      onSuccess: (_) => AppSnackbar.showSuccess(context, 'Đã gửi phản hồi về AI'),
+      onSuccess: (_) {
+        AppSnackbar.showSuccess(
+          context,
+          'Đã gửi phản hồi AI và đánh dấu xử lý cảnh báo!',
+        );
+        Navigator.pop(context, true);
+      },
       onFailure: (e) => AppSnackbar.showError(context, e),
     );
   }

@@ -159,6 +159,19 @@ class InvoiceService {
         res as Map<String, dynamic>,
       );
 
+      // 2B. Giải phóng toàn bộ bàn phụ đã gộp vào đơn này (nếu có tag [MERGED_TABLES:...])
+      final mergedTableIds = AiTracker.extractMergedTableIds(orderNote)
+          .where((id) => id != tableId)
+          .toList();
+      if (mergedTableIds.isNotEmpty) {
+        try {
+          await _db
+              .from('DiningTables')
+              .update({'Status': 0})
+              .inFilter('TableId', mergedTableIds);
+        } catch (_) {}
+      }
+
       // 3. Phân tích hành vi gian lận (Ưu tiên gọi AI Microservice -> Fallback Luật thép khi AI offline)
       try {
         double discountPercent = appliedDiscountPercent ?? 0.0;
@@ -196,16 +209,25 @@ class InvoiceService {
           try {
             final ordersList = await _db
                 .from('Orders')
-                .select('Status')
+                .select('Status, Note')
                 .eq('AccountId', targetStaffId);
-            if (ordersList.isNotEmpty) {
+            final nonMergedOrders = (ordersList as List)
+                .where(
+                  (o) => AiTracker.extractMergedIntoOrderId(
+                        o['Note']?.toString(),
+                      ) ==
+                      null,
+                )
+                .toList();
+            if (nonMergedOrders.isNotEmpty) {
               final cancelledCount =
-                  ordersList.where((o) => o['Status'] == 2).length;
-              cancelRate = cancelledCount / ordersList.length;
+                  nonMergedOrders.where((o) => o['Status'] == 2).length;
+              cancelRate = cancelledCount / nonMergedOrders.length;
             }
           } catch (_) {}
         }
 
+        final mergeSplitCount = AiTracker.extractMergeSplitCount(orderNote);
         final payload = {
           'staff_id': targetStaffId.toString(),
           'session_duration': sessionDuration,
@@ -218,13 +240,22 @@ class InvoiceService {
           'items_removed_after_confirm':
               effectiveTracker.itemsRemovedAfterConfirm,
           'cancel_rate': cancelRate,
+          'merge_split_count': mergeSplitCount,
         };
 
         bool isAnomaly = false;
         double anomalyScore = 0.0;
         String riskLevel = 'LOW';
         int alertType = 1;
+        String? detectedTypeStr;
         String alertMessage = '';
+
+        String classifyRisk(double score, {required bool anomaly}) {
+          if (!anomaly) return 'LOW';
+          if (score >= 0.75) return 'HIGH';
+          if (score >= 0.50) return 'MEDIUM';
+          return 'LOW';
+        }
 
         // Bước 3A: Gọi trực tiếp AI Microservice (/predict) để chạy mô hình Random Forest + Hybrid Rules
         try {
@@ -233,13 +264,14 @@ class InvoiceService {
             isAnomaly = aiRes.data['is_anomaly'] == true;
             anomalyScore =
                 (aiRes.data['anomaly_score'] as num? ?? 0.0).toDouble();
-            riskLevel = (aiRes.data['risk_level'] ?? 'LOW').toString().toUpperCase();
+            riskLevel = classifyRisk(anomalyScore, anomaly: isAnomaly);
 
             if (isAnomaly) {
               final anomalies = aiRes.data['anomalies'] as List?;
               if (anomalies != null && anomalies.isNotEmpty) {
                 final firstAnomaly = anomalies.first as Map?;
                 final typeStr = firstAnomaly?['type']?.toString();
+                detectedTypeStr = typeStr;
                 if (typeStr == 'CancelAfterPayment') {
                   alertType = 0;
                 } else if (typeStr == 'ExcessiveDiscount') {
@@ -276,41 +308,75 @@ class InvoiceService {
           }
         }
 
-        // Bước 3B: Bộ Luật thép dự phòng (Safety Net) nếu AI Server ngủ hoặc chưa bắt trúng ngưỡng cứng
+        // Bước 3B: Bộ Luật thép dự phòng (Safety Net) đồng bộ 100% công thức điểm & ngưỡng riskLevel với predict_api.py
         if (!isAnomaly) {
+          final candidates = <Map<String, dynamic>>[];
+
           if (effectiveTracker.itemsRemovedAfterConfirm > 0) {
-            isAnomaly = true;
-            anomalyScore = 0.98;
-            riskLevel = 'HIGH';
-            alertType = 0; // CancelAfterPayment
-          } else if (sessionDuration > 0 && sessionDuration < 120.0) {
-            isAnomaly = true;
-            anomalyScore = 0.95;
-            riskLevel = 'HIGH';
-            alertType = 5; // SpeedAnomaly
-          } else if (discountPercent >= 25.0) {
-            isAnomaly = true;
-            anomalyScore = 0.95;
-            riskLevel = 'HIGH';
-            alertType = 2; // ExcessiveDiscount
-          } else if (currentHour < 8 || currentHour >= 23) {
-            isAnomaly = true;
-            anomalyScore = 0.90;
-            riskLevel = 'HIGH';
-            alertType = 3; // UnusualHours
-          } else if (effectiveTracker.voidCount >= 5 && cancelRate >= 0.50) {
-            isAnomaly = true;
-            anomalyScore = 0.90;
-            riskLevel = 'HIGH';
-            alertType = 4; // FrequentCancellation
-          } else if (effectiveTracker.addRemoveRatio >= 0.70) {
-            isAnomaly = true;
-            anomalyScore = 0.85;
-            riskLevel = 'MEDIUM';
-            alertType = 6; // AddRemoveAnomaly
+            final rac = effectiveTracker.itemsRemovedAfterConfirm;
+            final s = (0.92 + 0.02 * (rac > 3 ? 3 : rac)).clamp(0.0, 0.99);
+            candidates.add({
+              'type': 0,
+              'name': 'CancelAfterPayment',
+              'score': s,
+            });
+          }
+          if (sessionDuration > 0 && sessionDuration < 120.0) {
+            candidates.add({
+              'type': 5,
+              'name': 'SpeedAnomaly',
+              'score': 0.95,
+            });
+          }
+          if (discountPercent >= 25.0) {
+            final s = (0.85 + (discountPercent - 25.0) / 500.0).clamp(0.0, 0.99);
+            candidates.add({
+              'type': 2,
+              'name': 'ExcessiveDiscount',
+              'score': s,
+            });
+          }
+          if (currentHour < 8 || currentHour >= 23) {
+            final s = (currentHour <= 4 || currentHour == 23) ? 0.92 : 0.78;
+            candidates.add({
+              'type': 3,
+              'name': 'UnusualHours',
+              'score': s,
+            });
+          }
+          if (effectiveTracker.voidCount >= 5 && cancelRate >= 0.50) {
+            candidates.add({
+              'type': 4,
+              'name': 'FrequentCancellation',
+              'score': 0.90,
+            });
+          }
+          if (effectiveTracker.addRemoveRatio >= 0.70) {
+            candidates.add({
+              'type': 6,
+              'name': 'AddRemoveAnomaly',
+              'score': 0.85,
+            });
+          }
+          if (mergeSplitCount >= 4) {
+            candidates.add({
+              'type': 1,
+              'name': 'GeneralAnomaly',
+              'score': 0.78,
+            });
           }
 
-          if (isAnomaly) {
+          if (candidates.isNotEmpty) {
+            candidates.sort(
+              (a, b) => (b['score'] as double).compareTo(a['score'] as double),
+            );
+            final top = candidates.first;
+            isAnomaly = true;
+            anomalyScore = top['score'] as double;
+            alertType = top['type'] as int;
+            detectedTypeStr = top['name'] as String;
+            riskLevel = classifyRisk(anomalyScore, anomaly: true);
+
             alertMessage = _buildDetailedAlertMessage(
               alertType: alertType,
               sessionDuration: sessionDuration,
@@ -330,6 +396,7 @@ class InvoiceService {
           final detailJson = jsonEncode({
             'invoiceNo': checkoutResponse.invoiceNo,
             'riskLevel': riskLevel,
+            'anomalyType': ?detectedTypeStr,
             'features': payload,
           });
 

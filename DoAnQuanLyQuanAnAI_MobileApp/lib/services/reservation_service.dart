@@ -9,6 +9,7 @@ class ReservationService {
     int? status,
     int? branchId,
     int page = 1,
+    int pageSize = 50,
   }) async {
     try {
       var query = _db.from('Reservations').select('*, Customers(FullName, Phone), Branches(Name)');
@@ -18,7 +19,6 @@ class ReservationService {
       if (branchId != null) {
         query = query.eq('BranchId', branchId);
       }
-      final pageSize = 50;
       final from = (page - 1) * pageSize;
       final to = from + pageSize - 1;
       final res = await query.order('ReservedAt', ascending: false).range(from, to);

@@ -113,4 +113,18 @@ class BookingNotificationProvider extends ChangeNotifier {
     _isLoading = false;
     notifyListeners();
   }
+
+  void clear() {
+    if (_realtimeChannel != null) {
+      Supabase.instance.client.removeChannel(_realtimeChannel!);
+      _realtimeChannel = null;
+    }
+    _unreadCount = 0;
+    _pendingReservations = [];
+    _assignedTasks = [];
+    _isLoading = false;
+    _currentBranchId = null;
+    _currentStaffName = null;
+    notifyListeners();
+  }
 }

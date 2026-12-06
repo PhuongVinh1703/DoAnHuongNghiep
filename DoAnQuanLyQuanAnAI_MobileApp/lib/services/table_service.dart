@@ -76,11 +76,16 @@ class TableService {
   Future<ApiResult<DiningTable>> updateTable({
     required int tableId,
     required String tableName,
+    int? capacity,
   }) async {
     try {
+      final updateMap = <String, dynamic>{'TableName': tableName.trim()};
+      if (capacity != null && capacity > 0) {
+        updateMap['Capacity'] = capacity;
+      }
       final res = await _db
           .from('DiningTables')
-          .update({'TableName': tableName.trim()})
+          .update(updateMap)
           .eq('TableId', tableId)
           .select()
           .single();
@@ -175,6 +180,36 @@ class TableService {
       if ((anyInvoices as List).isNotEmpty) {
         return ApiResult.failure(
           'HAS_HISTORY:Bàn đã có lịch sử hóa đơn. Bạn có thể Tạm ẩn bàn thay vì xóa vĩnh viễn.',
+        );
+      }
+
+      // Kiểm tra bảng Reservations (lưu gán bàn qua tag [TABLE:<id>|...] trong ManagerNote)
+      final linkedReservations = await _db
+          .from('Reservations')
+          .select('ReservationId, Status, ReservedAt, ManagerNote')
+          .ilike('ManagerNote', '%[TABLE:$tableId|%');
+      final resList = (linkedReservations as List).cast<Map<String, dynamic>>();
+      if (resList.isNotEmpty) {
+        final now = DateTime.now();
+        final hasActiveRes = resList.any((r) {
+          final st = (r['Status'] as num?)?.toInt() ?? 0;
+          final note = (r['ManagerNote'] ?? '').toString();
+          final reservedAt = DateTime.tryParse((r['ReservedAt'] ?? '').toString());
+          final isSeated = note.contains('[SEATED]');
+          if (st == 0) return true;
+          if (st == 1 && !isSeated) {
+            if (reservedAt == null) return true;
+            return reservedAt.isAfter(now.subtract(const Duration(minutes: 90)));
+          }
+          return false;
+        });
+        if (hasActiveRes) {
+          return ApiResult.failure(
+            'Bàn đang được xếp cho lịch đặt chỗ sắp tới, không thể xóa.',
+          );
+        }
+        return ApiResult.failure(
+          'HAS_HISTORY:Bàn đã có lịch sử đặt chỗ. Bạn có thể Tạm ẩn bàn thay vì xóa vĩnh viễn.',
         );
       }
 

@@ -243,31 +243,58 @@ def predict():
 
 
 # ── /feedback ─────────────────────────────────────────────────
+_feedback_lock = threading.Lock()
+_recorded_alert_ids = set()
+
+
 @app.route("/feedback", methods=["POST"])
 def feedback():
     """
     Owner/Manager xác nhận hoặc bác bỏ cảnh báo → lưu vào feedback_data.csv để retrain sau.
+    Chặn ghi trùng theo alert_id và từ chối các nhãn ngoài tập ANOMALY_TYPE_VN.
     """
     try:
         data = request.get_json()
         if not data:
             return jsonify({"status": "error", "message": "Body rỗng"}), 400
 
+        actual_type = str(data.get("actual_type", "Normal")).strip()
+        if actual_type not in ANOMALY_TYPE_VN:
+            return jsonify({"status": "error", "message": f"Nhãn anomaly_type không hợp lệ: {actual_type}"}), 400
+
+        alert_id = data.get("alert_id")
+
         import csv
         feedback_path = os.path.join(BASE_DIR, "feedback_data.csv")
-        file_exists   = os.path.exists(feedback_path)
-        fieldnames    = FEATURES + ["label", "anomaly_type"]
+        fieldnames    = FEATURES + ["label", "anomaly_type", "alert_id"]
 
-        with open(feedback_path, "a", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-            if not file_exists:
-                writer.writeheader()
+        with _feedback_lock:
+            if alert_id is not None:
+                if alert_id in _recorded_alert_ids:
+                    return jsonify({"status": "ok", "message": "Feedback cho alert_id này đã được ghi nhận trước đó"})
+                if os.path.exists(feedback_path):
+                    with open(feedback_path, "r", newline="", encoding="utf-8") as rf:
+                        reader = csv.DictReader(rf)
+                        for existing in reader:
+                            if str(existing.get("alert_id", "")) == str(alert_id):
+                                _recorded_alert_ids.add(alert_id)
+                                return jsonify({"status": "ok", "message": "Feedback cho alert_id này đã tồn tại"})
 
-            features = data.get("features", {})
-            row = {feat: features.get(feat, 0) for feat in FEATURES}
-            row["label"]        = data.get("actual_label", 0)
-            row["anomaly_type"] = data.get("actual_type",  "Normal")
-            writer.writerow(row)
+            file_exists = os.path.exists(feedback_path)
+            with open(feedback_path, "a", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=fieldnames)
+                if not file_exists:
+                    writer.writeheader()
+
+                features = data.get("features", {})
+                row = {feat: features.get(feat, 0) for feat in FEATURES}
+                row["label"]        = data.get("actual_label", 0)
+                row["anomaly_type"] = actual_type
+                row["alert_id"]     = "" if alert_id is None else alert_id
+                writer.writerow(row)
+
+            if alert_id is not None:
+                _recorded_alert_ids.add(alert_id)
 
         return jsonify({"status": "ok", "message": "Đã lưu feedback"})
 
@@ -284,7 +311,7 @@ _retrain_status = {"status": "idle", "message": ""}
 def retrain():
     """
     Gộp feedback_data.csv vào training_data.csv rồi train lại model.
-    Chạy ngầm trong background thread, không block API.
+    Chỉ xóa feedback_data.csv sau khi train_model.py chạy thành công.
     """
     if not _retrain_lock.acquire(blocking=False):
         return jsonify({"status": "busy", "message": "Đang retrain, vui lòng đợi..."})
@@ -299,12 +326,18 @@ def retrain():
             feedback_path = os.path.join(BASE_DIR, "feedback_data.csv")
             training_path = os.path.join(BASE_DIR, "training_data.csv")
 
+            merged_feedback = False
             if os.path.exists(feedback_path):
-                df_old      = pd.read_csv(training_path)
                 df_feedback = pd.read_csv(feedback_path)
-                df_new      = pd.concat([df_old, df_feedback], ignore_index=True)
+                if "alert_id" in df_feedback.columns:
+                    df_feedback = df_feedback.drop(columns=["alert_id"])
+                if os.path.exists(training_path):
+                    df_old = pd.read_csv(training_path)
+                    df_new = pd.concat([df_old, df_feedback], ignore_index=True)
+                else:
+                    df_new = df_feedback
                 df_new.to_csv(training_path, index=False)
-                os.remove(feedback_path)
+                merged_feedback = True
                 print(f"[Retrain] Gộp {len(df_feedback)} feedback mới")
 
             _retrain_status["message"] = "Đang train..."
@@ -313,6 +346,9 @@ def retrain():
                 cwd=BASE_DIR,
                 check=True,
             )
+
+            if merged_feedback and os.path.exists(feedback_path):
+                os.remove(feedback_path)
 
             load_models()
             _retrain_status["status"]  = "done"

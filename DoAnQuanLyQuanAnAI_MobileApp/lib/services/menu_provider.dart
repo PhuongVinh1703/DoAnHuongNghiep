@@ -98,4 +98,16 @@ class MenuProvider extends ChangeNotifier {
     if (categoryId == 0) return _items; // 0 = All
     return _items.where((item) => item.categoryId == categoryId).toList();
   }
+
+  void clear() {
+    if (_realtimeChannel != null) {
+      Supabase.instance.client.removeChannel(_realtimeChannel!);
+      _realtimeChannel = null;
+    }
+    _categories = [];
+    _items = [];
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
 }

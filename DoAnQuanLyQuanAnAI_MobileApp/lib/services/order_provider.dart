@@ -25,7 +25,7 @@ class OrderProvider with ChangeNotifier {
     Future<ApiResult<OrderModel?>> Function(int tableId)? fetchOpenOrder,
   }) : _fetchOpenOrder =
            fetchOpenOrder ??
-           ((tableId) => OrderService().getOpenOrderByTable(tableId));
+           ((tableId) => OrderService().getOpenOrderCoveringTable(tableId));
 
   final Future<ApiResult<OrderModel?>> Function(int tableId) _fetchOpenOrder;
 
@@ -53,12 +53,16 @@ class OrderProvider with ChangeNotifier {
     _tableOpenedAt = null;
   }
 
-  /// Reset toàn bộ trạng thái đơn hàng sau khi thanh toán thành công
+  /// Reset toàn bộ trạng thái đơn hàng sau khi thanh toán hoặc đăng xuất
   void clearCurrentOrderAfterCheckout() {
     _currentOrder = null;
+    _error = '';
+    _isLoading = false;
     _resetCounters(keepVoidCount: false);
     notifyListeners();
   }
+
+  void clear() => clearCurrentOrderAfterCheckout();
 
   /// Gán đơn hàng hiện tại (dùng khi Thu ngân bấm "Tính tiền" trực tiếp từ danh sách)
   /// Reset bộ đếm cũ trước khi đọc từ order.note để không bị rò rỉ voidCount giữa các bàn!
@@ -180,22 +184,18 @@ class OrderProvider with ChangeNotifier {
     }
   }
 
-  /// Đồng bộ chỉ số AI Tracker và trạng thái vào Orders.Note
+  /// Đồng bộ chỉ số AI Tracker và trạng thái vào Orders.Note (đọc Note mới nhất từ DB để không ghi đè KDS)
   Future<void> _syncTrackerToOrderNote({
     bool? requestPayment,
     bool? kitchenReady,
   }) async {
     if (_currentOrder == null) return;
     try {
-      final newNote = AiTracker.buildUpdatedNote(
-        currentNote: _currentOrder!.note,
+      final res = await OrderService().patchOrderNote(
+        _currentOrder!.orderId,
         requestPayment: requestPayment,
         kitchenReady: kitchenReady,
         tracker: getAiTracker(),
-      );
-      final res = await OrderService().updateOrderNote(
-        _currentOrder!.orderId,
-        newNote,
       );
       if (res.isSuccess && res.data != null) {
         _currentOrder = res.data;
@@ -359,14 +359,10 @@ class OrderProvider with ChangeNotifier {
     if (_currentOrder == null) return false;
     markConfirmClicked();
     try {
-      final newNote = AiTracker.buildUpdatedNote(
-        currentNote: _currentOrder!.note,
+      final res = await OrderService().patchOrderNote(
+        _currentOrder!.orderId,
         requestPayment: true,
         tracker: getAiTracker(),
-      );
-      final res = await OrderService().updateOrderNote(
-        _currentOrder!.orderId,
-        newNote,
       );
       if (res.isSuccess && res.data != null) {
         _currentOrder = res.data;

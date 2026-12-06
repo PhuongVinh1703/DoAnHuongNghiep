@@ -291,7 +291,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen> {
                             96,
                           ),
                           itemCount: filtered.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 12),
+                          separatorBuilder: (_, _) => const SizedBox(height: 12),
                           itemBuilder: (_, idx) {
                             final b = filtered[idx];
                             return _BranchCard(

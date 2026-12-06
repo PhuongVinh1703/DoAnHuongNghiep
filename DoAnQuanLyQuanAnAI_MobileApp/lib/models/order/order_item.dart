@@ -1,3 +1,5 @@
+import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+
 class OrderItem {
   final int orderItemId;
   final int itemId;
@@ -9,6 +11,8 @@ class OrderItem {
   final double lineTotal;
   final String? note;
   final bool isDeleted;
+  final DateTime? addedAt;
+  final int? categoryId;
 
   OrderItem({
     required this.orderItemId,
@@ -21,13 +25,25 @@ class OrderItem {
     required this.lineTotal,
     this.note,
     this.isDeleted = false,
+    this.addedAt,
+    this.categoryId,
   });
+
+  bool get isDamageFee => AiTracker.isDamageFeeItem(note);
+  bool get isUrged => AiTracker.isItemUrged(note);
+  bool get isCooking => AiTracker.isItemCooking(note);
+  bool get isDone => AiTracker.isItemDone(note);
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
     final double uPrice =
         (json['unitPrice'] ?? json['UnitPrice'] ?? 0).toDouble();
     final int qty = json['quantity'] ?? json['Quantity'] ?? 1;
     final menuMap = json['MenuItems'] as Map?;
+    final rawAddedAt = (json['addedAt'] ?? json['AddedAt'])?.toString();
+    final rawCategory = json['categoryId'] ??
+        json['CategoryId'] ??
+        menuMap?['CategoryId'] ??
+        menuMap?['categoryId'];
     return OrderItem(
       orderItemId: json['orderItemId'] ?? json['OrderItemId'] ?? 0,
       itemId: json['itemId'] ?? json['ItemId'] ?? 0,
@@ -47,6 +63,8 @@ class OrderItem {
           (json['lineTotal'] ?? json['LineTotal'] ?? uPrice * qty).toDouble(),
       note: json['note'] ?? json['Note'],
       isDeleted: json['isDeleted'] ?? json['IsDeleted'] ?? false,
+      addedAt: rawAddedAt != null ? DateTime.tryParse(rawAddedAt) : null,
+      categoryId: (rawCategory as num?)?.toInt(),
     );
   }
 
@@ -62,6 +80,8 @@ class OrderItem {
       'lineTotal': lineTotal,
       'note': note,
       'isDeleted': isDeleted,
+      'addedAt': addedAt?.toIso8601String(),
+      'categoryId': categoryId,
     };
   }
 }

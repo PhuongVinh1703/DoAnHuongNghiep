@@ -63,13 +63,44 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   static const double _vat = 8.0;
 
+  double get _slaCompPct => AiTracker.extractSlaCompPercent(widget.order.note);
+
   double get _subtotal => widget.order.subtotal;
-  double get _discount => _voucher != null
-      ? (_subtotal * _voucher!.discountAmount / 100)
-      : (_campaign != null ? (_subtotal * _campaign!.discountValue / 100) : 0);
-  double get _vatAmount => (_subtotal - _discount) * _vat / 100;
+  double get _discount {
+    if (_voucher != null) {
+      return (_subtotal * _voucher!.discountAmount / 100).clamp(0.0, _subtotal);
+    }
+    if (_campaign != null) {
+      final raw = _subtotal * _campaign!.discountValue / 100;
+      final maxCap = _campaign!.maxDiscountAmount;
+      final capped = (maxCap != null && maxCap > 0 && raw > maxCap)
+          ? maxCap
+          : raw;
+      return capped.clamp(0.0, _subtotal);
+    }
+    if (_slaCompPct > 0) {
+      return (_subtotal * _slaCompPct / 100).clamp(0.0, _subtotal);
+    }
+    return 0.0;
+  }
+
+  double get _taxableSubtotal =>
+      (_subtotal - _discount).clamp(0.0, double.infinity);
+  double get _vatAmount => _taxableSubtotal * _vat / 100;
   double get _total =>
-      (_subtotal - _discount + _vatAmount).clamp(0, double.infinity);
+      (_taxableSubtotal + _vatAmount).clamp(0.0, double.infinity);
+
+  void _updateSelectedCustomer(Customer? nextCustomer) {
+    final prevId = _customer?.customerId;
+    final nextId = nextCustomer?.customerId;
+    setState(() {
+      _customer = nextCustomer;
+      if (prevId != nextId && _voucher != null) {
+        // Hủy voucher cá nhân của khách trước đó để tránh dùng chéo tài khoản
+        _voucher = null;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -84,10 +115,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (phone.isEmpty) return;
     setState(() => _isFindingCustomer = true);
     final result = await _customerSvc.findByPhone(phone);
+    if (!mounted) return;
     setState(() => _isFindingCustomer = false);
     result.fold(
       onSuccess: (c) {
-        setState(() => _customer = c);
+        _updateSelectedCustomer(c);
         if (c == null) {
           AppSnackbar.showWarning(
             context,
@@ -105,23 +137,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (code.isEmpty) return;
     setState(() => _isValidatingVoucher = true);
 
-    final vResult = await _customerSvc.validateVoucher(code, _subtotal);
+    final vResult = await _customerSvc.validateVoucher(
+      code,
+      _subtotal,
+      customerId: _customer?.customerId,
+    );
     if (vResult.isSuccess && vResult.data != null) {
+      if (!mounted) return;
       setState(() {
         _voucher = vResult.data;
         _campaign = null;
         _isValidatingVoucher = false;
       });
-      if (mounted) {
-        AppSnackbar.showSuccess(
-          context,
-          'Áp dụng Voucher thành công! Giảm ${_voucher!.discountAmount.toInt()}%',
-        );
-      }
+      AppSnackbar.showSuccess(
+        context,
+        'Áp dụng Voucher thành công! Giảm ${_voucher!.discountAmount.toInt()}%',
+      );
       return;
     }
 
     final cResult = await _discountSvc.validateCampaign(code, _subtotal);
+    if (!mounted) return;
     setState(() => _isValidatingVoucher = false);
 
     if (cResult.isSuccess && cResult.data != null) {
@@ -129,12 +165,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _campaign = cResult.data;
         _voucher = null;
       });
-      if (mounted) {
-        AppSnackbar.showSuccess(
-          context,
-          'Áp dụng Mã khuyến mãi thành công! Giảm ${_campaign!.discountValue.toInt()}%',
-        );
-      }
+      AppSnackbar.showSuccess(
+        context,
+        'Áp dụng Mã khuyến mãi thành công! Giảm ${_campaign!.discountValue.toInt()}%',
+      );
       return;
     }
 
@@ -142,16 +176,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _voucher = null;
       _campaign = null;
     });
-    if (mounted) {
-      AppSnackbar.showError(
-        context,
-        cResult.error ?? vResult.error ?? 'Mã không hợp lệ hoặc đã hết hạn.',
-      );
-    }
+    final errMsg = (_customer == null && vResult.error != null && vResult.error!.contains('khách hàng sở hữu'))
+        ? vResult.error!
+        : (cResult.error ?? vResult.error ?? 'Mã không hợp lệ hoặc đã hết hạn.');
+    AppSnackbar.showError(context, errMsg);
   }
 
   // ── Thanh toán ───────────────────────────────────────────────
   Future<void> _doCheckout() async {
+    if (_isLoading || _isFindingCustomer) return;
     if (widget.order.items.isEmpty) {
       AppSnackbar.showError(context, 'Đơn hàng chưa có món nào.');
       return;
@@ -168,17 +201,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (confirmed != true) return;
     }
 
-    if (!mounted) return;
+    if (!mounted || _isLoading) return;
     final orderProvider = context.read<OrderProvider>();
     orderProvider.markConfirmClicked();
 
     final accountId = await SecureStorage.getUserId();
-    if (accountId == null) return;
+    final parsedAccountId = accountId != null ? int.tryParse(accountId) : null;
+    if (parsedAccountId == null) return;
 
+    if (!mounted) return;
     setState(() => _isLoading = true);
     final result = await _invoiceSvc.checkout(
       orderId: widget.order.orderId,
-      accountId: int.parse(accountId),
+      accountId: parsedAccountId,
       tableId: widget.order.tableId,
       paymentMethod: _paymentMethod,
       tracker: orderProvider.getAiTracker(),
@@ -187,7 +222,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       discountCampaignCode: _campaign?.code,
       appliedDiscountPercent: _voucher != null
           ? _voucher!.discountAmount
-          : (_campaign != null ? _campaign!.discountValue : 0.0),
+          : (_campaign != null ? _campaign!.discountValue : _slaCompPct),
       vatPercent: _vat,
     );
     if (!mounted) return;
@@ -637,7 +672,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => setState(() => _customer = null),
+                  onPressed: () => _updateSelectedCustomer(null),
                 ),
               ],
             ),
@@ -687,10 +722,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ),
                       );
                       if (selected != null && mounted) {
-                        setState(() {
-                          _customer = selected;
-                          _phoneCtrl.text = selected.phone;
-                        });
+                        _phoneCtrl.text = selected.phone;
+                        _updateSelectedCustomer(selected);
                       }
                     },
                     icon: const Icon(Icons.person_search_outlined, size: 18),
@@ -707,10 +740,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ),
                       );
                       if (registered != null && mounted) {
-                        setState(() {
-                          _customer = registered;
-                          _phoneCtrl.text = registered.phone;
-                        });
+                        _phoneCtrl.text = registered.phone;
+                        _updateSelectedCustomer(registered);
                       }
                     },
                     icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
@@ -848,7 +879,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       children: [
         _totalRow('Tạm tính', _subtotal),
         if (_discount > 0)
-          _totalRow('Giảm giá', -_discount, color: AppColors.success),
+          _totalRow(
+            (_voucher == null && _campaign == null && _slaCompPct > 0)
+                ? 'Bồi hoàn món trễ (-${_slaCompPct.toInt()}%)'
+                : 'Giảm giá',
+            -_discount,
+            color: AppColors.success,
+          ),
         _totalRow('VAT (${_vat.toStringAsFixed(0)}%)', _vatAmount),
         const Divider(height: 20),
         _totalRow(

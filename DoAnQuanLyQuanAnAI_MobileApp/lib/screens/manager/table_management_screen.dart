@@ -437,7 +437,7 @@ class _TableManagementScreenState extends State<TableManagementScreen> {
                                 96,
                               ),
                               itemCount: filtered.length,
-                              separatorBuilder: (_, __) =>
+                              separatorBuilder: (_, _) =>
                                   const SizedBox(height: 10),
                               itemBuilder: (_, idx) {
                                 final t = filtered[idx];
@@ -523,10 +523,10 @@ class _TableManageCard extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         border: Border.all(
           color: table.isActive
               ? AppColors.outlineVariant.withAlpha(70)
@@ -537,39 +537,39 @@ class _TableManageCard extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: (table.isActive ? AppColors.primary : Colors.grey)
                   .withAlpha(20),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
               Icons.table_restaurant_rounded,
               color: table.isActive ? AppColors.primary : Colors.grey,
-              size: 22,
+              size: 18,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        table.tableName,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+                    Text(
+                      table.tableName,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                       ),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
+                          horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
                         color: table.isActive
                             ? const Color(0xFFDCFCE7)
@@ -589,22 +589,27 @@ class _TableManageCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
-                  'Trạng thái phục vụ: $statusText',
+                  '${table.capacity} ghế · $statusText',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                     color: statusColor,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
           IconButton(
             onPressed: onEdit,
-            icon: const Icon(Icons.edit_outlined, size: 20),
-            tooltip: 'Sửa tên bàn',
+            icon: const Icon(Icons.edit_outlined, size: 19),
+            tooltip: 'Sửa bàn',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
           ),
           IconButton(
             onPressed: onToggleActive,
@@ -612,19 +617,25 @@ class _TableManageCard extends StatelessWidget {
               table.isActive
                   ? Icons.visibility_off_outlined
                   : Icons.visibility_outlined,
-              size: 20,
+              size: 19,
               color: table.isActive ? Colors.orange[800] : AppColors.success,
             ),
             tooltip: table.isActive ? 'Tạm ẩn bàn' : 'Mở lại bàn',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
           ),
           IconButton(
             onPressed: onDelete,
             icon: const Icon(
               Icons.delete_outline_rounded,
-              size: 20,
+              size: 19,
               color: AppColors.error,
             ),
             tooltip: 'Xóa bàn',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
           ),
         ],
       ),
@@ -652,14 +663,17 @@ class _TableFormSheet extends StatefulWidget {
 class _TableFormSheetState extends State<_TableFormSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
+  late int _capacity;
   bool _saving = false;
 
   static const List<String> _zonePrefixes = ['T1', 'T2', 'SV', 'VIP'];
+  static const List<int> _capacityPresets = [2, 4, 6, 8, 10];
 
   @override
   void initState() {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.table?.tableName ?? '');
+    _capacity = widget.table?.capacity ?? 4;
   }
 
   @override
@@ -689,9 +703,11 @@ class _TableFormSheetState extends State<_TableFormSheet> {
         ? await widget.service.updateTable(
             tableId: widget.table!.tableId,
             tableName: _nameCtrl.text,
+            capacity: _capacity,
           )
         : await widget.service.createTable(
             tableName: _nameCtrl.text,
+            capacity: _capacity,
             branchId: widget.branchId,
           );
 
@@ -704,7 +720,7 @@ class _TableFormSheetState extends State<_TableFormSheet> {
         widget.onSaved();
         AppSnackbar.showSuccess(
           context,
-          isEdit ? 'Đã cập nhật tên bàn' : 'Đã thêm bàn mới',
+          isEdit ? 'Đã cập nhật thông tin bàn' : 'Đã thêm bàn mới',
         );
       },
       onFailure: (err) => AppSnackbar.showError(context, err),
@@ -772,7 +788,25 @@ class _TableFormSheetState extends State<_TableFormSheet> {
                         ))
                     .toList(),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 14),
+              const Text(
+                'Sức chứa (số ghế):',
+                style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: _capacityPresets
+                    .map(
+                      (cap) => ChoiceChip(
+                        label: Text('$cap ghế'),
+                        selected: _capacity == cap,
+                        onSelected: (_) => setState(() => _capacity = cap),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(

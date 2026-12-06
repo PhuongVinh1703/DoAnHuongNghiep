@@ -236,6 +236,7 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
       final branchConfirmed = await _svc.getReservations(
         status: ReservationStatus.confirmed,
         branchId: r.branchId,
+        pageSize: 500,
       );
       if (branchConfirmed.isSuccess && branchConfirmed.data != null) {
         for (final other in branchConfirmed.data!) {
@@ -681,12 +682,43 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
                   const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
-                    height: 48,
                     child: ElevatedButton(
                       onPressed: () async {
                         if (selectedTable == null) {
                           AppSnackbar.showError(context, 'Vui lòng chọn 1 bàn để xếp giữ chỗ cho khách!');
                           return;
+                        }
+
+                        // Kiểm tra lại trùng giờ ngay thời điểm bấm Lưu để chặn race condition giữa nhiều quản lý
+                        final latestConfirmed = await _svc.getReservations(
+                          status: ReservationStatus.confirmed,
+                          branchId: r.branchId,
+                          pageSize: 500,
+                        );
+                        if (latestConfirmed.isSuccess &&
+                            latestConfirmed.data != null) {
+                          final hasConflictNow = latestConfirmed.data!.any((other) {
+                            if (other.reservationId == r.reservationId) {
+                              return false;
+                            }
+                            if (other.isSeated) return false;
+                            if (other.assignedTableId != selectedTable!.tableId) {
+                              return false;
+                            }
+                            return other.reservedAt
+                                    .difference(r.reservedAt)
+                                    .inMinutes
+                                    .abs() <
+                                90;
+                          });
+                          if (hasConflictNow) {
+                            if (!context.mounted) return;
+                            AppSnackbar.showError(
+                              context,
+                              '${selectedTable!.tableName} vừa được xếp cho lịch đặt khác trong khung giờ ±90 phút. Vui lòng chọn bàn khác!',
+                            );
+                            return;
+                          }
                         }
 
                         final selectedName = selectedStaffAcc != null
@@ -713,10 +745,16 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
                           isSeated: r.isSeated,
                         );
 
-                        // Nếu đổi sang bàn khác, giải phóng bàn cũ nếu bàn cũ đang ở trạng thái Đã đặt (2)
+                        // Nếu đổi sang bàn khác, chỉ giải phóng bàn cũ khi bàn cũ đang ở trạng thái Đã đặt (2) và không có khách ngồi ăn (Status = 1)
                         if (r.assignedTableId != null && r.assignedTableId != selectedTable!.tableId) {
                           try {
-                            await _tableSvc.updateStatus(r.assignedTableId!, 0);
+                            final latestTables = await _tableSvc.getTables(branchId: r.branchId);
+                            final oldTbl = latestTables.data
+                                ?.where((t) => t.tableId == r.assignedTableId)
+                                .firstOrNull;
+                            if (oldTbl != null && oldTbl.status == 2) {
+                              await _tableSvc.updateStatus(r.assignedTableId!, 0);
+                            }
                           } catch (_) {}
                         }
 
@@ -745,6 +783,12 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.success,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(50),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       child: const Text(
