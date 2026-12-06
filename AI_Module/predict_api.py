@@ -1,53 +1,40 @@
-from flask import Flask, request, jsonify
-import pickle
-import numpy as np
+"""
+predict_api.py (v4.0)
+Dịch vụ REST API (Flask + Gunicorn) tích hợp với ứng dụng di động Flutter:
+  - GET  /health         : Kiểm tra trạng thái dịch vụ và thông số mô hình
+  - POST /predict        : Chấm điểm rủi ro giao dịch bằng Random Forest 2 tầng + Hybrid Rules
+  - POST /feedback       : Ghi nhận nhãn xác nhận Đúng/Sai từ Quản lý (trọng số x5)
+  - POST /retrain        : Gộp feedback_data.csv vào training_data.csv và huấn luyện lại nền
+  - GET  /retrain/status : Theo dõi tiến độ huấn luyện lại
+"""
+
+import csv
 import os
-import sys
+import pickle
 import subprocess
+import sys
 import threading
+import pandas as pd
+from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# ── Cấu hình ngưỡng nghiệp vụ (đồng bộ giữa AI Module và Mobile App) ──────
-UNUSUAL_HOURS                = set(list(range(0, 8)) + [23])  # giờ bất thường: 0-7h và 23h
-EXCESSIVE_DISCOUNT_THRESHOLD = 25.0                           # giảm giá >= 25% là bất thường
-SPEED_ANOMALY_SEC            = 120.0                          # mở bàn -> thanh toán < 120s
-FREQUENT_VOID_MIN            = 5                              # số lần hủy món >= 5
-FREQUENT_CANCEL_RATE_MIN     = 0.50                           # tỷ lệ hủy đơn >= 50%
-ADD_REMOVE_RATIO_MIN         = 0.70                           # tỷ lệ thêm/xóa >= 70%
+# ── Cấu hình ngưỡng nghiệp vụ (đồng bộ với Mobile App) ─────────
+UNUSUAL_HOURS                = set(list(range(0, 8)) + [23])  # 0h-7h và 23h
+EXTREME_NIGHT_HOURS          = {1, 2, 3, 4}                   # Nửa đêm tuyệt đối bất thường
+EXCESSIVE_DISCOUNT_THRESHOLD = 25.0                           # Giảm giá >= 25% (mềm)
+EXTREME_DISCOUNT_THRESHOLD   = 50.0                           # Giảm giá >= 50% (cứng)
+SPEED_ANOMALY_SEC            = 120.0                          # Phiên < 120s (mềm khi >= 3 món)
+EXTREME_SPEED_SEC            = 45.0                           # Phiên < 45s với >= 3 món (cứng)
+FREQUENT_VOID_MIN            = 5                              # Số lần hủy món >= 5
+FREQUENT_CANCEL_RATE_MIN     = 0.50                           # Tỷ lệ hủy >= 50%
+ADD_REMOVE_RATIO_MIN         = 0.70                           # Tỷ lệ thêm/xóa >= 70%
+SOFT_RULE_AI_GATE            = 0.45                           # Ngưỡng AI cho phép học từ Feedback
+FEEDBACK_SAMPLE_WEIGHT       = 5.0                            # Nhân trọng số x5 cho mẫu phản hồi thực tế
 
-
-# ── Load model ─────────────────────────────────────────────────
-def load_models():
-    global binary_model, multi_model, scaler, label_encoder
-    try:
-        with open(os.path.join(BASE_DIR, "binary_model.pkl"),  "rb") as f:
-            binary_model = pickle.load(f)
-        with open(os.path.join(BASE_DIR, "multi_model.pkl"),   "rb") as f:
-            multi_model = pickle.load(f)
-        with open(os.path.join(BASE_DIR, "scaler.pkl"),        "rb") as f:
-            scaler = pickle.load(f)
-        with open(os.path.join(BASE_DIR, "label_encoder.pkl"), "rb") as f:
-            label_encoder = pickle.load(f)
-        print(f"✅ Models đã load xong! (version: {getattr(binary_model, 'n_estimators', '?')} trees)")
-        return True
-    except Exception as ex:
-        print(f"❌ Lỗi load model: {ex}")
-        return False
-
-
-binary_model  = None
-multi_model   = None
-scaler        = None
-label_encoder = None
-
-if not load_models():
-    print("Chạy GenerateTrainingData.py rồi train_model.py trước!")
-    exit(1)
-
-# 9 features — thứ tự phải khớp chính xác với train_model.py
+# 9 đặc trưng đầu vào — đúng thứ tự huấn luyện
 FEATURES = [
     "session_duration",
     "num_items_ordered",
@@ -60,7 +47,7 @@ FEATURES = [
     "items_removed_after_confirm",
 ]
 
-# Ánh xạ tên tiếng Anh → tiếng Việt để hiển thị cho user
+# Ánh xạ tên tiếng Anh -> tiếng Việt
 ANOMALY_TYPE_VN = {
     "CancelAfterPayment":   "Hủy món sau xác nhận",
     "ExcessiveDiscount":    "Lạm dụng giảm giá",
@@ -71,27 +58,85 @@ ANOMALY_TYPE_VN = {
     "Normal":               "Bình thường",
 }
 
-print("✅ API sẵn sàng phục vụ (Port 5050)")
+REQUIRED_ARTIFACTS = [
+    "binary_model.pkl",
+    "multi_model.pkl",
+    "scaler.pkl",
+    "label_encoder.pkl",
+]
+
+# ── Load Models (Thread-safe + Tự huấn luyện nếu chưa có .pkl) ──
+_model_lock   = threading.RLock()
+binary_model  = None
+multi_model   = None
+scaler        = None
+label_encoder = None
 
 
-# ── /health ────────────────────────────────────────────────────
+def ensure_models_exist():
+    """Nếu chưa có file .pkl (ví dụ khi mới tải về hoặc deploy lên Render), tự chạy huấn luyện."""
+    missing = [f for f in REQUIRED_ARTIFACTS if not os.path.exists(os.path.join(BASE_DIR, f))]
+    if not missing:
+        return
+    print(f"Chưa thấy file model ({missing}). Đang tự động khởi tạo model khớp phiên bản scikit-learn...")
+    training_csv = os.path.join(BASE_DIR, "training_data.csv")
+    if not os.path.exists(training_csv):
+        subprocess.run([sys.executable, os.path.join(BASE_DIR, "GenerateTrainingData.py")], cwd=BASE_DIR, check=True)
+    subprocess.run([sys.executable, os.path.join(BASE_DIR, "train_model.py")], cwd=BASE_DIR, check=True)
+
+
+def load_models() -> bool:
+    global binary_model, multi_model, scaler, label_encoder
+    try:
+        ensure_models_exist()
+        with open(os.path.join(BASE_DIR, "binary_model.pkl"), "rb") as f:
+            new_bin = pickle.load(f)
+        with open(os.path.join(BASE_DIR, "multi_model.pkl"), "rb") as f:
+            new_multi = pickle.load(f)
+        with open(os.path.join(BASE_DIR, "scaler.pkl"), "rb") as f:
+            new_scaler = pickle.load(f)
+        with open(os.path.join(BASE_DIR, "label_encoder.pkl"), "rb") as f:
+            new_le = pickle.load(f)
+
+        with _model_lock:
+            binary_model = new_bin
+            multi_model = new_multi
+            scaler = new_scaler
+            label_encoder = new_le
+
+        print(f"Models v4.0 đã load xong ({getattr(binary_model, 'n_estimators', '?')} trees)")
+        return True
+    except Exception as ex:
+        print(f"Lỗi load model: {ex}")
+        return False
+
+
+if not load_models():
+    print("Hãy chạy GenerateTrainingData.py và train_model.py trước!")
+    sys.exit(1)
+
+
+# ── GET /health ────────────────────────────────────────────────
 @app.route("/health", methods=["GET"])
 def health():
+    with _model_lock:
+        classes = list(label_encoder.classes_) if label_encoder else []
     return jsonify({
-        "status":        "ok",
-        "model_version": "3.1",
-        "features":      FEATURES,
-        "anomaly_types": list(label_encoder.classes_) if label_encoder else [],
-        "unusual_hours": sorted(list(UNUSUAL_HOURS)),
+        "status":                       "ok",
+        "model_version":                "4.0",
+        "features":                     FEATURES,
+        "anomaly_types":                classes,
+        "unusual_hours":                sorted(list(UNUSUAL_HOURS)),
         "excessive_discount_threshold": EXCESSIVE_DISCOUNT_THRESHOLD,
+        "feedback_weight":              FEEDBACK_SAMPLE_WEIGHT,
     })
 
 
-# ── /predict ───────────────────────────────────────────────────
+# ── POST /predict ──────────────────────────────────────────────
 @app.route("/predict", methods=["POST"])
 def predict():
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if not data:
             return jsonify({"status": "error", "message": "Body rỗng"}), 400
 
@@ -105,112 +150,131 @@ def predict():
         add_remove_ratio            = float(data.get("add_remove_ratio",            0))
         items_removed_after_confirm = float(data.get("items_removed_after_confirm", 0))
 
-        fv = [[
-            session_duration,
-            num_items_ordered,
-            cancel_rate,
-            tx_hour,
-            checkout_time_sec,
-            void_count,
-            discount_pct,
-            add_remove_ratio,
-            items_removed_after_confirm,
-        ]]
+        # Dùng DataFrame có tên cột để khớp tuyệt đối với StandardScaler (không sinh warning)
+        fv_df = pd.DataFrame([{
+            "session_duration":            session_duration,
+            "num_items_ordered":           num_items_ordered,
+            "cancel_rate":                 cancel_rate,
+            "transaction_hour":            tx_hour,
+            "checkout_time_sec":           checkout_time_sec,
+            "void_count":                  void_count,
+            "discount_percent":            discount_pct,
+            "add_remove_ratio":            add_remove_ratio,
+            "items_removed_after_confirm": items_removed_after_confirm,
+        }], columns=FEATURES)
 
-        X_scaled = scaler.transform(fv)
+        with _model_lock:
+            X_scaled = scaler.transform(fv_df)
+            proba = float(binary_model.predict_proba(X_scaled)[0][1])
+            is_anomaly = proba >= 0.50
 
-        # ── Bước 1: Binary — có bất thường không? ──────────────
-        is_anomaly = int(binary_model.predict(X_scaled)[0]) == 1
-        proba      = float(binary_model.predict_proba(X_scaled)[0][1])
+            anomalies = []
+            multi_proba = None
+            if is_anomaly and hasattr(multi_model, "predict_proba"):
+                multi_proba = multi_model.predict_proba(X_scaled)[0]
+                for idx, p in enumerate(multi_proba):
+                    if p > 0.25:
+                        anomaly_type = label_encoder.inverse_transform([idx])[0]
+                        anomalies.append({
+                            "type":    anomaly_type,
+                            "type_vn": ANOMALY_TYPE_VN.get(anomaly_type, anomaly_type),
+                            "score":   round(float(p), 4),
+                            "source":  "ai",
+                        })
 
-        # ── Bước 2: Multi-class — AI phân loại loại lỗi ────────
-        anomalies   = []
-        multi_proba = None
+            if not anomalies and is_anomaly:
+                type_idx = int(multi_model.predict(X_scaled)[0])
+                anomaly_type = label_encoder.inverse_transform([type_idx])[0]
+                score_val = float(multi_proba[type_idx]) if multi_proba is not None else proba
+                anomalies.append({
+                    "type":    anomaly_type,
+                    "type_vn": ANOMALY_TYPE_VN.get(anomaly_type, anomaly_type),
+                    "score":   round(score_val, 4),
+                    "source":  "ai",
+                })
 
-        if is_anomaly and hasattr(multi_model, "predict_proba"):
-            multi_proba = multi_model.predict_proba(X_scaled)[0]
-            for idx, p in enumerate(multi_proba):
-                if p > 0.25:
-                    anomaly_type = label_encoder.inverse_transform([idx])[0]
-                    anomalies.append({
-                        "type":    anomaly_type,
-                        "type_vn": ANOMALY_TYPE_VN.get(anomaly_type, anomaly_type),
-                        "score":   round(float(p), 4),
-                        "source":  "ai",
-                    })
-
-        # ── Bước 3: Fallback nếu AI không tìm được loại vượt 0.25 ──
-        if not anomalies and is_anomaly:
-            type_idx     = int(multi_model.predict(X_scaled)[0])
-            anomaly_type = label_encoder.inverse_transform([type_idx])[0]
-            anomalies.append({
-                "type":    anomaly_type,
-                "type_vn": ANOMALY_TYPE_VN.get(anomaly_type, anomaly_type),
-                "score":   round(float(multi_proba[type_idx]), 4) if multi_proba is not None else round(proba, 4),
-                "source":  "ai",
-            })
-
-        # ── Bước 4: Hybrid Rule-Based (Đủ 6 Luật Thép Nghiệp Vụ) ──
+        # ── Hybrid Rules: Tách Luật Cứng (không khoan nhượng) & Luật Mềm (tôn trọng Feedback) ──
         rules_triggered = []
 
-        def upsert_rule_anomaly(anom_type: str, rule_score: float):
+        def upsert_rule_anomaly(anom_type: str, rule_score: float, src: str = "rule"):
             for existing in anomalies:
                 if existing["type"] == anom_type:
-                    if rule_score > existing["score"]:
-                        existing["score"] = round(rule_score, 4)
+                    existing["score"] = round(max(existing["score"], rule_score), 4)
+                    existing["source"] = "hybrid"
                     return
             anomalies.append({
                 "type":    anom_type,
-                "type_vn": ANOMALY_TYPE_VN.get(anom_type, anom_type),
+                "type_vn": ANOMALY_TYPE_VN.get(anom_type, anomaly_type),
                 "score":   round(rule_score, 4),
-                "source":  "rule",
+                "source":  src,
             })
 
-        # Rule 4.1: Hủy/xóa món sau khi đã xác nhận gửi bếp (CancelAfterPayment)
+        # 1. CancelAfterPayment (Luật cứng tuyệt đối: xóa món sau khi đã gửi bếp)
         if items_removed_after_confirm > 0:
             is_anomaly = True
             rules_triggered.append("CancelAfterPayment")
             rule_score = min(0.99, 0.92 + 0.02 * min(items_removed_after_confirm, 3))
-            upsert_rule_anomaly("CancelAfterPayment", rule_score)
+            upsert_rule_anomaly("CancelAfterPayment", rule_score, "rule")
 
-        # Rule 4.2: Thanh toán siêu tốc (Session duration < 120 giây)
-        if 0 < session_duration < SPEED_ANOMALY_SEC:
+        # 2. SpeedAnomaly (Cứng nếu <45s & >=3 món; Mềm nếu <120s & >=3 món và AI đồng thuận)
+        if 0 < session_duration < EXTREME_SPEED_SEC and num_items_ordered >= 3:
             is_anomaly = True
             rules_triggered.append("SpeedAnomaly")
-            upsert_rule_anomaly("SpeedAnomaly", 0.95)
+            upsert_rule_anomaly("SpeedAnomaly", 0.95, "rule")
+        elif 0 < session_duration < SPEED_ANOMALY_SEC and num_items_ordered >= 3 and proba >= SOFT_RULE_AI_GATE:
+            is_anomaly = True
+            rules_triggered.append("SpeedAnomaly")
+            upsert_rule_anomaly("SpeedAnomaly", max(0.82, proba), "hybrid")
 
-        # Rule 4.3: Giảm giá vượt ngưỡng (>= 25%)
-        if discount_pct >= EXCESSIVE_DISCOUNT_THRESHOLD:
+        # 3. ExcessiveDiscount (Cứng nếu >=50%; Mềm nếu >=25% và AI đồng thuận — học được VIP qua Feedback)
+        if discount_pct >= EXTREME_DISCOUNT_THRESHOLD:
             is_anomaly = True
             rules_triggered.append("ExcessiveDiscount")
-            rule_score = min(0.99, round(0.85 + (discount_pct - 25.0) / 500.0, 4))
-            upsert_rule_anomaly("ExcessiveDiscount", rule_score)
+            rule_score = min(0.99, round(0.90 + (discount_pct - 50.0) / 500.0, 4))
+            upsert_rule_anomaly("ExcessiveDiscount", rule_score, "rule")
+        elif discount_pct >= EXCESSIVE_DISCOUNT_THRESHOLD and proba >= SOFT_RULE_AI_GATE:
+            is_anomaly = True
+            rules_triggered.append("ExcessiveDiscount")
+            rule_score = min(0.95, round(0.80 + (discount_pct - 25.0) / 250.0, 4))
+            upsert_rule_anomaly("ExcessiveDiscount", max(rule_score, proba), "hybrid")
 
-        # Rule 4.4: Giao dịch ngoài giờ làm việc (0h-7h hoặc 23h)
-        if int(tx_hour) in UNUSUAL_HOURS:
+        # 4. UnusualHours (Cứng vào 1h-4h sáng; Mềm vào 0h, 5h-7h, 23h khi AI đồng thuận)
+        hour_int = int(tx_hour)
+        if hour_int in EXTREME_NIGHT_HOURS:
             is_anomaly = True
             rules_triggered.append("UnusualHours")
-            rule_score = 0.92 if int(tx_hour) in {0, 1, 2, 3, 4, 23} else 0.78
-            upsert_rule_anomaly("UnusualHours", rule_score)
+            upsert_rule_anomaly("UnusualHours", 0.92, "rule")
+        elif hour_int in UNUSUAL_HOURS and proba >= SOFT_RULE_AI_GATE:
+            is_anomaly = True
+            rules_triggered.append("UnusualHours")
+            upsert_rule_anomaly("UnusualHours", max(0.78, proba), "hybrid")
 
-        # Rule 4.5: Hủy bill / hủy món liên tục (void_count >= 5 và cancel_rate >= 50%)
-        if void_count >= FREQUENT_VOID_MIN and cancel_rate >= FREQUENT_CANCEL_RATE_MIN:
+        # 5. FrequentCancellation (Cứng nếu >=8 void & >=70%; Mềm nếu >=5 void & >=50% và AI đồng thuận)
+        if void_count >= 8 and cancel_rate >= 0.70:
             is_anomaly = True
             rules_triggered.append("FrequentCancellation")
-            upsert_rule_anomaly("FrequentCancellation", 0.90)
+            upsert_rule_anomaly("FrequentCancellation", 0.93, "rule")
+        elif void_count >= FREQUENT_VOID_MIN and cancel_rate >= FREQUENT_CANCEL_RATE_MIN and proba >= SOFT_RULE_AI_GATE:
+            is_anomaly = True
+            rules_triggered.append("FrequentCancellation")
+            upsert_rule_anomaly("FrequentCancellation", max(0.86, proba), "hybrid")
 
-        # Rule 4.6: Thêm/xóa món bất thường (add_remove_ratio >= 70%)
-        if add_remove_ratio >= ADD_REMOVE_RATIO_MIN:
+        # 6. AddRemoveAnomaly (Cứng nếu >=85%; Mềm nếu >=70% và AI đồng thuận)
+        if add_remove_ratio >= 0.85:
             is_anomaly = True
             rules_triggered.append("AddRemoveAnomaly")
-            upsert_rule_anomaly("AddRemoveAnomaly", 0.85)
+            upsert_rule_anomaly("AddRemoveAnomaly", 0.90, "rule")
+        elif add_remove_ratio >= ADD_REMOVE_RATIO_MIN and proba >= SOFT_RULE_AI_GATE:
+            is_anomaly = True
+            rules_triggered.append("AddRemoveAnomaly")
+            upsert_rule_anomaly("AddRemoveAnomaly", max(0.82, proba), "hybrid")
 
-        # Sắp xếp danh sách bất thường theo điểm số giảm dần để lỗi nghiêm trọng nhất đứng đầu
+        # Sắp xếp danh sách bất thường theo điểm số giảm dần
         anomalies.sort(key=lambda a: a["score"], reverse=True)
 
-        # ── Bước 5: Tính điểm bất thường tổng hợp & phân loại mức độ rủi ro ──
-        max_rule_score = max((a["score"] for a in anomalies), default=0.0)
-        final_proba    = max(proba, max_rule_score) if is_anomaly else proba
+        # Tính điểm bất thường tổng hợp & mức độ rủi ro
+        max_score = max((a["score"] for a in anomalies), default=0.0)
+        final_proba = max(proba, max_score) if is_anomaly else proba
 
         if not is_anomaly:
             risk = "LOW"
@@ -223,7 +287,7 @@ def predict():
 
         staff_id = data.get("staff_id", "?")
         print(
-            f"[Predict] Staff={staff_id} | AI_Score={proba:.4f} | Final_Score={final_proba:.4f} | "
+            f"[Predict] Staff={staff_id} | AI={proba:.4f} | Final={final_proba:.4f} | "
             f"Risk={risk} | Anomalies={len(anomalies)} | Rules={rules_triggered}"
         )
 
@@ -242,121 +306,87 @@ def predict():
         return jsonify({"status": "error", "message": str(ex)}), 500
 
 
-# ── /feedback ─────────────────────────────────────────────────
-_feedback_lock = threading.Lock()
-_recorded_alert_ids = set()
-
-
+# ── POST /feedback ─────────────────────────────────────────────
 @app.route("/feedback", methods=["POST"])
 def feedback():
-    """
-    Owner/Manager xác nhận hoặc bác bỏ cảnh báo → lưu vào feedback_data.csv để retrain sau.
-    Chặn ghi trùng theo alert_id và từ chối các nhãn ngoài tập ANOMALY_TYPE_VN.
-    """
+    """Lưu phản hồi Đúng/Sai từ Quản lý vào feedback_data.csv kèm trọng số x5."""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if not data:
             return jsonify({"status": "error", "message": "Body rỗng"}), 400
 
-        actual_type = str(data.get("actual_type", "Normal")).strip()
-        if actual_type not in ANOMALY_TYPE_VN:
-            return jsonify({"status": "error", "message": f"Nhãn anomaly_type không hợp lệ: {actual_type}"}), 400
-
-        alert_id = data.get("alert_id")
-
-        import csv
         feedback_path = os.path.join(BASE_DIR, "feedback_data.csv")
-        fieldnames    = FEATURES + ["label", "anomaly_type", "alert_id"]
+        file_exists = os.path.exists(feedback_path)
+        fieldnames = FEATURES + ["label", "anomaly_type", "sample_weight"]
 
-        with _feedback_lock:
-            if alert_id is not None:
-                if alert_id in _recorded_alert_ids:
-                    return jsonify({"status": "ok", "message": "Feedback cho alert_id này đã được ghi nhận trước đó"})
-                if os.path.exists(feedback_path):
-                    with open(feedback_path, "r", newline="", encoding="utf-8") as rf:
-                        reader = csv.DictReader(rf)
-                        for existing in reader:
-                            if str(existing.get("alert_id", "")) == str(alert_id):
-                                _recorded_alert_ids.add(alert_id)
-                                return jsonify({"status": "ok", "message": "Feedback cho alert_id này đã tồn tại"})
+        features = data.get("features", {})
+        row = {feat: float(features.get(feat, 0)) for feat in FEATURES}
+        row["label"] = int(data.get("actual_label", 0))
+        row["anomaly_type"] = str(data.get("actual_type", "Normal"))
+        row["sample_weight"] = FEEDBACK_SAMPLE_WEIGHT
 
-            file_exists = os.path.exists(feedback_path)
-            with open(feedback_path, "a", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, fieldnames=fieldnames)
-                if not file_exists:
-                    writer.writeheader()
+        with open(feedback_path, "a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            if not file_exists:
+                writer.writeheader()
+            writer.writerow(row)
 
-                features = data.get("features", {})
-                row = {feat: features.get(feat, 0) for feat in FEATURES}
-                row["label"]        = data.get("actual_label", 0)
-                row["anomaly_type"] = actual_type
-                row["alert_id"]     = "" if alert_id is None else alert_id
-                writer.writerow(row)
-
-            if alert_id is not None:
-                _recorded_alert_ids.add(alert_id)
-
-        return jsonify({"status": "ok", "message": "Đã lưu feedback"})
+        return jsonify({
+            "status":  "ok",
+            "message": f"Đã lưu feedback (trọng số x{int(FEEDBACK_SAMPLE_WEIGHT)})",
+        })
 
     except Exception as ex:
         return jsonify({"status": "error", "message": str(ex)}), 500
 
 
-# ── /retrain ──────────────────────────────────────────────────
+# ── POST /retrain & GET /retrain/status ────────────────────────
 _retrain_lock   = threading.Lock()
 _retrain_status = {"status": "idle", "message": ""}
 
 
 @app.route("/retrain", methods=["POST"])
 def retrain():
-    """
-    Gộp feedback_data.csv vào training_data.csv rồi train lại model.
-    Chỉ xóa feedback_data.csv sau khi train_model.py chạy thành công.
-    """
+    """Gộp feedback_data.csv (trọng số x5) vào training_data.csv và huấn luyện lại nền."""
     if not _retrain_lock.acquire(blocking=False):
         return jsonify({"status": "busy", "message": "Đang retrain, vui lòng đợi..."})
 
     def do_retrain():
         try:
-            _retrain_status["status"]  = "running"
-            _retrain_status["message"] = "Đang gộp dữ liệu..."
-
-            import pandas as pd
+            _retrain_status["status"] = "running"
+            _retrain_status["message"] = "Đang gộp dữ liệu phản hồi (trọng số x5)..."
 
             feedback_path = os.path.join(BASE_DIR, "feedback_data.csv")
             training_path = os.path.join(BASE_DIR, "training_data.csv")
 
-            merged_feedback = False
             if os.path.exists(feedback_path):
-                df_feedback = pd.read_csv(feedback_path)
-                if "alert_id" in df_feedback.columns:
-                    df_feedback = df_feedback.drop(columns=["alert_id"])
-                if os.path.exists(training_path):
-                    df_old = pd.read_csv(training_path)
-                    df_new = pd.concat([df_old, df_feedback], ignore_index=True)
-                else:
-                    df_new = df_feedback
-                df_new.to_csv(training_path, index=False)
-                merged_feedback = True
-                print(f"[Retrain] Gộp {len(df_feedback)} feedback mới")
+                df_old = pd.read_csv(training_path)
+                if "sample_weight" not in df_old.columns:
+                    df_old["sample_weight"] = 1.0
 
-            _retrain_status["message"] = "Đang train..."
+                df_feedback = pd.read_csv(feedback_path)
+                if "sample_weight" not in df_feedback.columns:
+                    df_feedback["sample_weight"] = FEEDBACK_SAMPLE_WEIGHT
+
+                df_new = pd.concat([df_old, df_feedback], ignore_index=True)
+                df_new.to_csv(training_path, index=False)
+                os.remove(feedback_path)
+                print(f"[Retrain] Đã gộp {len(df_feedback)} mẫu feedback (trọng số x5)")
+
+            _retrain_status["message"] = "Đang huấn luyện lại Random Forest 2 tầng..."
             subprocess.run(
                 [sys.executable, os.path.join(BASE_DIR, "train_model.py")],
                 cwd=BASE_DIR,
                 check=True,
             )
 
-            if merged_feedback and os.path.exists(feedback_path):
-                os.remove(feedback_path)
-
             load_models()
-            _retrain_status["status"]  = "done"
-            _retrain_status["message"] = "Retrain thành công!"
+            _retrain_status["status"] = "done"
+            _retrain_status["message"] = "Huấn luyện lại mô hình thành công!"
             print("[Retrain] Hoàn thành!")
 
         except Exception as ex:
-            _retrain_status["status"]  = "error"
+            _retrain_status["status"] = "error"
             _retrain_status["message"] = str(ex)
             print(f"[Retrain] Lỗi: {ex}")
         finally:
@@ -371,7 +401,6 @@ def retrain_status():
     return jsonify(_retrain_status)
 
 
-# ── Run ───────────────────────────────────────────────────────
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5050))
     app.run(host="0.0.0.0", port=port, debug=False)

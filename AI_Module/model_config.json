@@ -20,9 +20,34 @@
     "SpeedAnomaly",
     "UnusualHours"
   ],
-  "model_version": "3.0",
-  "auc_score": 1.0,
-  "cv_f1_mean": 1.0,
-  "training_samples": 11960,
-  "anomaly_samples": 4960
+  "model_version": "4.0",
+  "auc_score": 0.9998,
+  "test_f1_score": 0.9941,
+  "cv_f1_mean": 0.9935,
+  "multiclass_macro_f1": 0.9931,
+  "rule_only_baseline_f1": 0.8728,
+  "confusion_matrix": [
+    [
+      1396,
+      4
+    ],
+    [
+      8,
+      1012
+    ]
+  ],
+  "feature_importance": {
+    "cancel_rate": 0.2454,
+    "discount_percent": 0.1451,
+    "session_duration": 0.1423,
+    "add_remove_ratio": 0.1376,
+    "transaction_hour": 0.1308,
+    "void_count": 0.0695,
+    "num_items_ordered": 0.0604,
+    "items_removed_after_confirm": 0.0369,
+    "checkout_time_sec": 0.032
+  },
+  "training_samples": 12100,
+  "anomaly_samples": 5100,
+  "feedback_samples_included": 0
 }
