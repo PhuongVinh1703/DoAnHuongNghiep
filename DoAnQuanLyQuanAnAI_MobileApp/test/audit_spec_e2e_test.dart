@@ -269,5 +269,37 @@ void main() {
         );
       },
     );
+
+    test(
+      'FIX-02: computeCancelRate loại bỏ đơn đã gộp qua MergedIntoOrderId và tag [MERGED_INTO:...]',
+      () {
+        final orders = <Map<String, dynamic>>[
+          // 1 đơn hợp lệ đã thanh toán
+          {'Status': 1, 'Note': '', 'MergedIntoOrderId': null},
+          // 1 đơn hủy thật sự
+          {'Status': 2, 'Note': 'Khách bỏ về', 'MergedIntoOrderId': null},
+          // Đơn đóng (Status = 2) do gộp bàn qua RPC (có cột MergedIntoOrderId) -> KHÔNG được tính là hủy
+          {'Status': 2, 'Note': '', 'MergedIntoOrderId': 10},
+          // Đơn đóng (Status = 2) do gộp bàn kiểu tag Note -> KHÔNG được tính là hủy
+          {
+            'Status': 2,
+            'Note': '[MERGED_INTO:10]',
+            'MergedIntoOrderId': null,
+          },
+        ];
+
+        // Chỉ còn 2 đơn thực sự (1 paid, 1 cancelled) -> cancel_rate = 0.5 thay vì 3/4 = 0.75
+        expect(InvoiceService.computeCancelRate(orders), 0.5);
+
+        // Nếu toàn bộ đều là đơn gộp -> 0.0
+        expect(
+          InvoiceService.computeCancelRate([
+            {'Status': 2, 'Note': '', 'MergedIntoOrderId': 99},
+            {'Status': 2, 'Note': '[MERGED_INTO:99]', 'MergedIntoOrderId': null},
+          ]),
+          0.0,
+        );
+      },
+    );
   });
 }

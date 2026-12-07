@@ -390,10 +390,10 @@ BEGIN
         v_new_tier := GREATEST(
           COALESCE(v_customer."Tier", 0),
           CASE
-            WHEN v_new_points >= 5000 THEN 4
-            WHEN v_new_points >= 2000 THEN 3
-            WHEN v_new_points >= 800  THEN 2
-            WHEN v_new_points >= 300  THEN 1
+            WHEN v_new_points >= 2000 THEN 4
+            WHEN v_new_points >= 1000 THEN 3
+            WHEN v_new_points >= 500  THEN 2
+            WHEN v_new_points >= 100  THEN 1
             ELSE 0
           END
         );
@@ -825,11 +825,11 @@ BEGIN
   FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Không tìm thấy báo cáo hư hại tài sản #%s', p_report_id;
+    RAISE EXCEPTION 'Không tìm thấy báo cáo hư hại tài sản #%', p_report_id;
   END IF;
 
   IF v_rep."Status" <> 'PENDING' THEN
-    RAISE EXCEPTION 'REPORT_ALREADY_REVIEWED: Báo cáo hư hại #%s đã được xử lý trước đó.', p_report_id;
+    RAISE EXCEPTION 'REPORT_ALREADY_REVIEWED: Báo cáo hư hại #% đã được xử lý trước đó.', p_report_id;
   END IF;
 
   v_final_status := v_next_status;
@@ -954,3 +954,52 @@ GRANT EXECUTE ON FUNCTION public.split_order(INTEGER, INTEGER, JSONB, INTEGER) T
 
 REVOKE ALL ON FUNCTION public.review_damage_report(INTEGER, INTEGER, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.review_damage_report(INTEGER, INTEGER, TEXT, TEXT) TO anon, authenticated;
+
+-- =============================================================================
+-- FIX-01: Tự động khóa chống leo thang quyền trên public."Accounts" nếu RLS đã bật
+-- =============================================================================
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relname = 'Accounts'
+      AND c.relrowsecurity = TRUE
+  )
+  AND to_regprocedure('public.current_app_role()') IS NOT NULL
+  AND to_regprocedure('public.current_app_account_id()') IS NOT NULL
+  AND to_regprocedure('public.current_app_branch()') IS NOT NULL
+  AND to_regprocedure('public.is_owner()') IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS "accounts_update_policy" ON public."Accounts"';
+    EXECUTE $policy$
+      CREATE POLICY "accounts_update_policy" ON public."Accounts"
+        FOR UPDATE
+        TO authenticated
+        USING (
+          "AccountId" = public.current_app_account_id()
+          OR public.is_owner()
+          OR (
+            public.current_app_role() = 2
+            AND "BranchId" = public.current_app_branch()
+            AND "Role" IN (1, 4, 5)
+          )
+        )
+        WITH CHECK (
+          (
+            "AccountId" = public.current_app_account_id()
+            AND "Role" = public.current_app_role()
+            AND "BranchId" IS NOT DISTINCT FROM public.current_app_branch()
+            AND "IsActive" = TRUE
+          )
+          OR public.is_owner()
+          OR (
+            public.current_app_role() = 2
+            AND "BranchId" = public.current_app_branch()
+            AND "Role" IN (1, 4, 5)
+          )
+        )
+    $policy$;
+  END IF;
+END $$;

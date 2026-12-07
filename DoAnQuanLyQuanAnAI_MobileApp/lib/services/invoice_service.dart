@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:doanquanlyquananai_mobileapp/config/app_config.dart';
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
@@ -131,6 +132,22 @@ class InvoiceService {
     return slaCompPercent < 0 ? 0.0 : slaCompPercent;
   }
 
+  /// Tính tỷ lệ hủy đơn (`cancel_rate`) của nhân viên, loại trừ toàn bộ đơn đã gộp sang đơn khác
+  /// (qua cột `MergedIntoOrderId` hoặc tag `[MERGED_INTO:...]` trong `Note`).
+  static double computeCancelRate(List<Map<String, dynamic>> orders) {
+    final nonMergedOrders = orders.where((o) {
+      if (o['MergedIntoOrderId'] != null) return false;
+      if (AiTracker.extractMergedIntoOrderId(o['Note']?.toString()) != null) {
+        return false;
+      }
+      return true;
+    }).toList();
+    if (nonMergedOrders.isEmpty) return 0.0;
+    final cancelledCount =
+        nonMergedOrders.where((o) => o['Status'] == 2).length;
+    return cancelledCount / nonMergedOrders.length;
+  }
+
   /// Thanh toán hóa đơn (gọi RPC checkout_order + phát hiện hành vi gian lận qua AI Module + Hybrid Fallback)
   Future<ApiResult<CheckoutResponse>> checkout({
     required int orderId,
@@ -152,15 +169,32 @@ class InvoiceService {
       String? orderNote;
       int? orderAccountId;
       double orderSlaComp = 0.0;
+      int orderMergeSplitCount = 0;
       try {
-        final orderInfo = await _db
-            .from('Orders')
-            .select(
-              'OpenedAt, Note, AccountId, SlaCompPercent, OrderItems(Quantity, IsDeleted)',
-            )
-            .eq('OrderId', orderId)
-            .eq('Status', 0)
-            .maybeSingle();
+        Map<String, dynamic>? orderInfo;
+        try {
+          orderInfo = await _db
+              .from('Orders')
+              .select(
+                'OpenedAt, Note, AccountId, SlaCompPercent, MergeSplitCount, OrderItems(Quantity, IsDeleted)',
+              )
+              .eq('OrderId', orderId)
+              .eq('Status', 0)
+              .maybeSingle();
+        } on PostgrestException catch (pe) {
+          if (pe.code == '42703' || pe.code == 'PGRST204') {
+            orderInfo = await _db
+                .from('Orders')
+                .select(
+                  'OpenedAt, Note, AccountId, OrderItems(Quantity, IsDeleted)',
+                )
+                .eq('OrderId', orderId)
+                .eq('Status', 0)
+                .maybeSingle();
+          } else {
+            rethrow;
+          }
+        }
 
         if (orderInfo != null) {
           orderNote = orderInfo['Note']?.toString();
@@ -168,6 +202,8 @@ class InvoiceService {
           orderSlaComp =
               (orderInfo['SlaCompPercent'] as num?)?.toDouble() ??
               AiTracker.extractSlaCompPercent(orderNote);
+          orderMergeSplitCount =
+              (orderInfo['MergeSplitCount'] as num?)?.toInt() ?? 0;
           openedAt = TimeUtils.parseServerToLocal(orderInfo['OpenedAt']);
           final items = orderInfo['OrderItems'] as List? ?? [];
           numItemsOrdered = items
@@ -337,27 +373,34 @@ class InvoiceService {
         double cancelRate = effectiveTracker.cancelRate;
         if (cancelRate == 0.0) {
           try {
-            final ordersList = await _db
-                .from('Orders')
-                .select('Status, Note')
-                .eq('AccountId', targetStaffId);
-            final nonMergedOrders = (ordersList as List)
-                .where(
-                  (o) => AiTracker.extractMergedIntoOrderId(
-                        o['Note']?.toString(),
-                      ) ==
-                      null,
-                )
-                .toList();
-            if (nonMergedOrders.isNotEmpty) {
-              final cancelledCount =
-                  nonMergedOrders.where((o) => o['Status'] == 2).length;
-              cancelRate = cancelledCount / nonMergedOrders.length;
+            List<dynamic> ordersList;
+            try {
+              ordersList = await _db
+                  .from('Orders')
+                  .select('Status, Note, MergedIntoOrderId')
+                  .eq('AccountId', targetStaffId);
+            } on PostgrestException catch (pe) {
+              if (pe.code == '42703' || pe.code == 'PGRST204') {
+                ordersList = await _db
+                    .from('Orders')
+                    .select('Status, Note')
+                    .eq('AccountId', targetStaffId);
+              } else {
+                rethrow;
+              }
             }
+            cancelRate = computeCancelRate(
+              ordersList
+                  .map((e) => Map<String, dynamic>.from(e as Map))
+                  .toList(),
+            );
           } catch (_) {}
         }
 
-        final mergeSplitCount = AiTracker.extractMergeSplitCount(orderNote);
+        final mergeSplitCount = math.max(
+          orderMergeSplitCount,
+          AiTracker.extractMergeSplitCount(orderNote),
+        );
         final payload = {
           'staff_id': targetStaffId.toString(),
           'session_duration': sessionDuration,
