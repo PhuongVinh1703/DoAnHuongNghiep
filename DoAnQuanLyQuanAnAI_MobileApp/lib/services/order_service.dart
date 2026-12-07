@@ -464,13 +464,14 @@ class OrderService {
     required int itemStatus,
     String? updatedNote,
     bool? isUrged,
+    bool updateStatusTimestamp = true,
   }) async {
     final nowIso = TimeUtils.nowUtcIso();
     final payload = <String, dynamic>{
       'ItemStatus': itemStatus,
-      if (itemStatus == 1) 'CookingStartedAt': nowIso,
-      if (itemStatus == 2) 'ReadyAt': nowIso,
-      if (itemStatus == 3) 'ServedAt': nowIso,
+      if (updateStatusTimestamp && itemStatus == 1) 'CookingStartedAt': nowIso,
+      if (updateStatusTimestamp && itemStatus == 2) 'ReadyAt': nowIso,
+      if (updateStatusTimestamp && itemStatus == 3) 'ServedAt': nowIso,
       'Note': ?updatedNote,
       if (isUrged != null || itemStatus >= 2) 'IsUrged': isUrged ?? false,
     };

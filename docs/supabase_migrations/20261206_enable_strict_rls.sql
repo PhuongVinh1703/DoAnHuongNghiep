@@ -658,7 +658,12 @@ CREATE POLICY "accounts_update_policy" ON public."Accounts"
     )
   )
   WITH CHECK (
-    "AccountId" = public.current_app_account_id()
+    (
+      "AccountId" = public.current_app_account_id()
+      AND "Role" = public.current_app_role()
+      AND "BranchId" IS NOT DISTINCT FROM public.current_app_branch()
+      AND "IsActive" = TRUE
+    )
     OR public.is_owner()
     OR (
       public.current_app_role() = 2

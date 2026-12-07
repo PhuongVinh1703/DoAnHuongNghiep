@@ -221,17 +221,62 @@ class InvoiceService {
         res as Map<String, dynamic>,
       );
 
-      // 2B. Giải phóng toàn bộ bàn phụ đã gộp vào đơn này (nếu có tag [MERGED_TABLES:...])
-      final mergedTableIds = AiTracker.extractMergedTableIds(orderNote)
+      // 2B. Đóng OrderTables & giải phóng toàn bộ bàn phụ đã gộp vào đơn này (hỗ trợ cả Note tag lẫn RPC merge_orders)
+      final mergedTableSet = AiTracker.extractMergedTableIds(orderNote)
           .where((id) => id != tableId)
-          .toList();
-      if (mergedTableIds.isNotEmpty) {
-        try {
-          await _db
-              .from('DiningTables')
-              .update({'Status': 0})
-              .inFilter('TableId', mergedTableIds);
-        } catch (_) {}
+          .toSet();
+      try {
+        final otRows = await _db
+            .from('OrderTables')
+            .select('TableId')
+            .eq('OrderId', orderId)
+            .isFilter('LeftAt', null);
+        for (final r in (otRows as List)) {
+          final tid = (r['TableId'] as num?)?.toInt();
+          if (tid != null && tid != tableId) {
+            mergedTableSet.add(tid);
+          }
+        }
+        await _db
+            .from('OrderTables')
+            .update({'LeftAt': TimeUtils.nowUtcIso()})
+            .eq('OrderId', orderId)
+            .isFilter('LeftAt', null);
+      } catch (_) {}
+
+      if (mergedTableSet.isNotEmpty) {
+        final tablesToFree = <int>[];
+        for (final tid in mergedTableSet) {
+          bool stillOccupied = false;
+          try {
+            final openDirect = await _db
+                .from('Orders')
+                .select('OrderId')
+                .eq('TableId', tid)
+                .eq('Status', 0)
+                .limit(1);
+            if ((openDirect as List).isNotEmpty) stillOccupied = true;
+            if (!stillOccupied) {
+              final openViaOt = await _db
+                  .from('OrderTables')
+                  .select('OrderId, Orders!inner(Status)')
+                  .eq('TableId', tid)
+                  .isFilter('LeftAt', null)
+                  .eq('Orders.Status', 0)
+                  .limit(1);
+              if ((openViaOt as List).isNotEmpty) stillOccupied = true;
+            }
+          } catch (_) {}
+          if (!stillOccupied) tablesToFree.add(tid);
+        }
+        if (tablesToFree.isNotEmpty) {
+          try {
+            await _db
+                .from('DiningTables')
+                .update({'Status': 0})
+                .inFilter('TableId', tablesToFree);
+          } catch (_) {}
+        }
       }
 
       // 3. Phân tích hành vi gian lận (Ưu tiên gọi AI Microservice -> Fallback Luật thép khi AI offline)
@@ -328,6 +373,7 @@ class InvoiceService {
           'merge_split_count': mergeSplitCount,
         };
 
+        bool aiResponded = false;
         bool isAnomaly = false;
         double anomalyScore = 0.0;
         String riskLevel = 'LOW';
@@ -346,6 +392,7 @@ class InvoiceService {
         try {
           final aiRes = await _dio.post('$_aiBaseUrl/predict', data: payload);
           if (aiRes.statusCode == 200 && aiRes.data != null) {
+            aiResponded = true;
             isAnomaly = aiRes.data['is_anomaly'] == true;
             anomalyScore =
                 (aiRes.data['anomaly_score'] as num? ?? 0.0).toDouble();
@@ -393,8 +440,8 @@ class InvoiceService {
           }
         }
 
-        // Bước 3B: Bộ Luật thép dự phòng (Safety Net) đồng bộ 100% công thức điểm & ngưỡng riskLevel với predict_api.py
-        if (!isAnomaly) {
+        // Bước 3B: Bộ Luật thép dự phòng (Safety Net) — CHỈ chạy khi AI Microservice offline/timeout
+        if (!aiResponded) {
           final candidates = <Map<String, dynamic>>[];
 
           if (effectiveTracker.itemsRemovedAfterConfirm > 0) {

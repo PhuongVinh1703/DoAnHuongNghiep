@@ -102,7 +102,13 @@ class SlowDishService {
   }) async {
     try {
       final nextNote = AiTracker.setItemUrged(item.note, true);
-      final res = await _orderSvc.updateOrderItemNote(item.orderItemId, nextNote);
+      final res = await _orderSvc.updateOrderItemStatus(
+        orderItemId: item.orderItemId,
+        itemStatus: item.effectiveItemStatus,
+        updatedNote: nextNote,
+        isUrged: true,
+        updateStatusTimestamp: false,
+      );
       if (!res.isSuccess) return res;
 
       await _logSvc.logAction(
