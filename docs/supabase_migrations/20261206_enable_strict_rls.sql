@@ -502,6 +502,7 @@ CREATE POLICY "reservations_access_policy" ON public."Reservations"
 ALTER TABLE public."ActionLogs" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "actionlogs_insert_staff" ON public."ActionLogs";
 DROP POLICY IF EXISTS "actionlogs_select_managers" ON public."ActionLogs";
+DROP POLICY IF EXISTS "actionlogs_select_kitchen_oos_staff" ON public."ActionLogs";
 
 CREATE POLICY "actionlogs_insert_staff" ON public."ActionLogs"
   FOR INSERT
@@ -516,10 +517,27 @@ CREATE POLICY "actionlogs_select_managers" ON public."ActionLogs"
     OR (
       public.current_app_role() = 2
       AND (
-        "OrderId" IS NULL
-        OR public.is_order_in_current_branch("OrderId")
+        ("OrderId" IS NOT NULL AND public.is_order_in_current_branch("OrderId"))
+        OR (
+          "OrderId" IS NULL
+          AND EXISTS (
+            SELECT 1 FROM public."Accounts" a
+            WHERE a."AccountId" = "ActionLogs"."AccountId"
+              AND a."BranchId" = public.current_app_branch()
+          )
+        )
       )
     )
+  );
+
+CREATE POLICY "actionlogs_select_kitchen_oos_staff" ON public."ActionLogs"
+  FOR SELECT
+  TO authenticated
+  USING (
+    public.is_staff_or_above()
+    AND "ActionType" = 38
+    AND "OrderId" IS NOT NULL
+    AND public.is_order_in_current_branch("OrderId")
   );
 
 -- 4.2 Alerts
@@ -541,8 +559,15 @@ CREATE POLICY "alerts_select_managers" ON public."Alerts"
     OR (
       public.current_app_role() = 2
       AND (
-        "OrderId" IS NULL
-        OR public.is_order_in_current_branch("OrderId")
+        ("OrderId" IS NOT NULL AND public.is_order_in_current_branch("OrderId"))
+        OR (
+          "OrderId" IS NULL
+          AND EXISTS (
+            SELECT 1 FROM public."Accounts" a
+            WHERE a."AccountId" = "Alerts"."AccountId"
+              AND a."BranchId" = public.current_app_branch()
+          )
+        )
       )
     )
   );
@@ -555,8 +580,15 @@ CREATE POLICY "alerts_update_managers" ON public."Alerts"
     OR (
       public.current_app_role() = 2
       AND (
-        "OrderId" IS NULL
-        OR public.is_order_in_current_branch("OrderId")
+        ("OrderId" IS NOT NULL AND public.is_order_in_current_branch("OrderId"))
+        OR (
+          "OrderId" IS NULL
+          AND EXISTS (
+            SELECT 1 FROM public."Accounts" a
+            WHERE a."AccountId" = "Alerts"."AccountId"
+              AND a."BranchId" = public.current_app_branch()
+          )
+        )
       )
     )
   )
@@ -565,8 +597,15 @@ CREATE POLICY "alerts_update_managers" ON public."Alerts"
     OR (
       public.current_app_role() = 2
       AND (
-        "OrderId" IS NULL
-        OR public.is_order_in_current_branch("OrderId")
+        ("OrderId" IS NOT NULL AND public.is_order_in_current_branch("OrderId"))
+        OR (
+          "OrderId" IS NULL
+          AND EXISTS (
+            SELECT 1 FROM public."Accounts" a
+            WHERE a."AccountId" = "Alerts"."AccountId"
+              AND a."BranchId" = public.current_app_branch()
+          )
+        )
       )
     )
   );

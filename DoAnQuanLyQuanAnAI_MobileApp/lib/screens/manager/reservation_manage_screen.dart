@@ -191,8 +191,19 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
     });
   }
 
-  Future<void> _updateStatus(Reservation r, int newStatus, {String? note, String? customSuccessMsg}) async {
-    final result = await _svc.updateStatus(r.reservationId, newStatus, managerNote: note);
+  Future<void> _updateStatus(
+    Reservation r,
+    int newStatus, {
+    String? note,
+    String? customSuccessMsg,
+    int? assignedTableId,
+  }) async {
+    final result = await _svc.updateStatus(
+      r.reservationId,
+      newStatus,
+      managerNote: note,
+      assignedTableId: assignedTableId,
+    );
     if (!mounted) return;
     result.fold(
       onSuccess: (_) {
@@ -779,6 +790,7 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
                           ReservationStatus.confirmed,
                           note: metadataNote,
                           customSuccessMsg: msg,
+                          assignedTableId: selectedTable!.tableId,
                         );
                       },
                       style: ElevatedButton.styleFrom(

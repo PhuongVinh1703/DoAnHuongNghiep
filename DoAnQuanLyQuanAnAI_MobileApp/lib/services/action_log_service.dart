@@ -11,6 +11,7 @@ class ActionLogType {
   static const int slowDishRecovery = 35;
   static const int damageReport = 36;
   static const int damageApproveReject = 37;
+  static const int kitchenOutOfStock = 38;
 
   static String label(int type) {
     switch (type) {
@@ -30,6 +31,8 @@ class ActionLogType {
         return 'Ghi nhận hư hại tài sản';
       case damageApproveReject:
         return 'Duyệt báo cáo hư hại';
+      case kitchenOutOfStock:
+        return 'Bếp báo hết món / Hủy từ KDS';
       default:
         return 'Thao tác #$type';
     }

@@ -5,6 +5,7 @@ import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
 import 'package:doanquanlyquananai_mobileapp/models/order/order_item.dart';
 import 'package:doanquanlyquananai_mobileapp/services/slow_dish_service.dart';
 import 'package:doanquanlyquananai_mobileapp/widgets/common/app_snackbar.dart';
+import 'package:doanquanlyquananai_mobileapp/widgets/order/manager_void_approval_dialog.dart';
 
 /// BottomSheet xử lý lên món chậm: Hối bếp / Hủy món miễn phạt / Áp giảm giá thiện chí
 class SlowDishRecoverySheet extends StatefulWidget {
@@ -87,15 +88,37 @@ class _SlowDishRecoverySheetState extends State<SlowDishRecoverySheet> {
 
   Future<void> _applyDiscount() async {
     if (_isSubmitting) return;
+    int? approvedByManagerId;
+    var reason = _reasonCtrl.text.trim().isEmpty
+        ? 'Bồi hoàn lên món chậm'
+        : _reasonCtrl.text.trim();
+
+    if (!_canApproveHighDiscount) {
+      final approval = await ManagerVoidApprovalDialog.show(
+        context,
+        currentAccountId: widget.accountId,
+        currentUserRole: widget.userRole,
+        title: 'Phê duyệt bồi hoàn SLA (-${_discountPct.toInt()}%)',
+        subtitle:
+            'Giảm giá bồi hoàn SLA cần Quản lý hoặc Chủ quán xác nhận phê duyệt.',
+        reasonHint: 'VD: Khách đợi quá SLA 20 phút...',
+        requireReason: false,
+      );
+      if (approval == null || !mounted) return;
+      approvedByManagerId = approval.managerAccountId;
+      if (approval.reason.isNotEmpty) {
+        reason = approval.reason;
+      }
+    }
+
     setState(() => _isSubmitting = true);
     final res = await SlowDishService().applyServiceRecoveryDiscount(
       orderId: widget.order.orderId,
       discountPercent: _discountPct,
-      reason: _reasonCtrl.text.trim().isEmpty
-          ? 'Bồi hoàn lên món chậm'
-          : _reasonCtrl.text.trim(),
+      reason: reason,
       accountId: widget.accountId,
       userRole: widget.userRole,
+      approvedByManagerId: approvedByManagerId,
     );
     if (!mounted) return;
     setState(() => _isSubmitting = false);
@@ -215,7 +238,7 @@ class _SlowDishRecoverySheetState extends State<SlowDishRecoverySheet> {
             Text(
               _canApproveHighDiscount
                   ? 'Quyền Quản lý: tối đa 50% (chọn nhanh tới 30%).'
-                  : 'Quyền Nhân viên: tối đa 10%. Trên 10% cần Quản lý duyệt.',
+                  : 'Nhân viên chọn mức bồi hoàn — cần Quản lý nhập tài khoản xác nhận.',
               style: TextStyle(fontSize: 11, color: Colors.grey[700]),
             ),
             const SizedBox(height: 8),

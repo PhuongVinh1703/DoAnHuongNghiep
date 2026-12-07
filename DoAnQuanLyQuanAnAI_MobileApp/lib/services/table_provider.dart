@@ -7,6 +7,7 @@ import 'package:doanquanlyquananai_mobileapp/services/table_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/order_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/reservation_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/slow_dish_service.dart';
+import 'package:doanquanlyquananai_mobileapp/core/network/realtime_resync_helper.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/error_handler.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
@@ -65,6 +66,7 @@ class TableProvider extends ChangeNotifier {
 
   int? _currentBranchId;
   RealtimeChannel? _realtimeChannel;
+  RealtimeResyncHelper? _resyncHelper;
   Timer? _realtimeDebounce;
   bool _pendingReload = false;
 
@@ -77,6 +79,9 @@ class TableProvider extends ChangeNotifier {
 
   void _subscribeRealtime() {
     if (_realtimeChannel != null) return;
+    _resyncHelper ??= RealtimeResyncHelper(
+      onResync: () => loadTables(branchId: _currentBranchId, showLoading: false),
+    )..start();
     _realtimeChannel = Supabase.instance.client
         .channel('diningtables-reservations-realtime')
         .onPostgresChanges(
@@ -103,12 +108,16 @@ class TableProvider extends ChangeNotifier {
           table: 'OrderItems',
           callback: (_) => _scheduleRealtimeLoad(),
         );
-    _realtimeChannel!.subscribe();
+    _realtimeChannel!.subscribe(
+      (status, _) => _resyncHelper?.onChannelSubscribeStatus(status),
+    );
   }
 
   @override
   void dispose() {
     _realtimeDebounce?.cancel();
+    _resyncHelper?.dispose();
+    _resyncHelper = null;
     if (_realtimeChannel != null) {
       Supabase.instance.client.removeChannel(_realtimeChannel!);
     }
@@ -119,6 +128,8 @@ class TableProvider extends ChangeNotifier {
   void clear() {
     _realtimeDebounce?.cancel();
     _realtimeDebounce = null;
+    _resyncHelper?.dispose();
+    _resyncHelper = null;
     if (_realtimeChannel != null) {
       Supabase.instance.client.removeChannel(_realtimeChannel!);
       _realtimeChannel = null;
@@ -272,22 +283,36 @@ class TableProvider extends ChangeNotifier {
         final nextMergedNames = <int, List<String>>{};
         final nextSummaries = <int, TableLiveSummary>{};
         try {
-          var liveQuery = Supabase.instance.client
-              .from('Orders')
-              .select(
-                'OrderId, TableId, OpenedAt, Note, OrderItems(OrderItemId, ItemId, Quantity, UnitPrice, Note, AddedAt, IsDeleted, MenuItems(CategoryId)), DiningTables!inner(BranchId)',
-              )
-              .eq('Status', 0);
-          if (branchId != null) {
-            liveQuery = liveQuery.eq('DiningTables.BranchId', branchId);
+          Future<List<dynamic>> runLiveQuery(bool withStructuredCols) async {
+            final cols = withStructuredCols
+                ? 'OrderId, TableId, OpenedAt, Note, IsKitchenReady, IsPaymentRequested, OrderItems(OrderItemId, ItemId, Quantity, UnitPrice, Note, AddedAt, IsDeleted, ItemStatus, IsDamageFee, MenuItems(CategoryId)), DiningTables!inner(BranchId)'
+                : 'OrderId, TableId, OpenedAt, Note, OrderItems(OrderItemId, ItemId, Quantity, UnitPrice, Note, AddedAt, IsDeleted, MenuItems(CategoryId)), DiningTables!inner(BranchId)';
+            var liveQuery = Supabase.instance.client
+                .from('Orders')
+                .select(cols)
+                .eq('Status', 0);
+            if (branchId != null) {
+              liveQuery = liveQuery.eq('DiningTables.BranchId', branchId);
+            }
+            return await liveQuery.order('OpenedAt', ascending: false);
           }
-          final openRows = await liveQuery.order('OpenedAt', ascending: false);
+
+          List<dynamic> openRows;
+          try {
+            openRows = await runLiveQuery(true);
+          } on PostgrestException catch (pe) {
+            if (pe.code == '42703' || pe.code == 'PGRST204') {
+              openRows = await runLiveQuery(false);
+            } else {
+              rethrow;
+            }
+          }
 
           final tableNameById = {
             for (final t in fetchedTables) t.tableId: t.tableName,
           };
 
-          for (final row in (openRows as List)) {
+          for (final row in openRows) {
             final primaryId = (row['TableId'] as num?)?.toInt();
             final orderId = (row['OrderId'] as num?)?.toInt();
             if (primaryId == null || orderId == null) continue;
@@ -327,8 +352,10 @@ class TableProvider extends ChangeNotifier {
               totalItems: totalFoodItems,
               doneItems: doneFoodItems,
               overdueItems: overdueFoodItems,
-              isBillRequested: AiTracker.isPaymentRequested(note),
-              isKitchenReady: AiTracker.isKitchenReady(note) ||
+              isBillRequested: (row['IsPaymentRequested'] == true) ||
+                  AiTracker.isPaymentRequested(note),
+              isKitchenReady: (row['IsKitchenReady'] == true) ||
+                  AiTracker.isKitchenReady(note) ||
                   (totalFoodItems > 0 && doneFoodItems == totalFoodItems),
             );
 

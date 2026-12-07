@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:doanquanlyquananai_mobileapp/core/network/realtime_resync_helper.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/services/auth_service.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/profile_screen.dart';
@@ -24,6 +25,23 @@ import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
 class KdsScreen extends StatefulWidget {
   const KdsScreen({super.key});
 
+  /// Tính chuỗi đồng hồ chờ chuẩn UTC cho vé bếp (`mm:ss` dưới 60 phút, `Hh mm` từ 60 phút trở lên).
+  /// Đảm bảo bàn mới mở luôn chạy từ `00:00`, không bao giờ nhảy số lệch +07:00 hoặc số giả.
+  static String formatElapsedTimer(DateTime openedAt, {DateTime? now}) {
+    final ref = (now ?? DateTime.now()).toUtc();
+    final start = openedAt.toUtc();
+    var diff = ref.difference(start);
+    if (diff.isNegative) diff = Duration.zero;
+    final totalSeconds = diff.inSeconds;
+    final hours = totalSeconds ~/ 3600;
+    final mins = (totalSeconds % 3600) ~/ 60;
+    final secs = totalSeconds % 60;
+    if (hours > 0) {
+      return '${hours}h ${mins.toString().padLeft(2, '0')}p';
+    }
+    return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+  }
+
   @override
   State<KdsScreen> createState() => _KdsScreenState();
 }
@@ -37,16 +55,19 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
   List<Branch> _branches = [];
   int? _selectedBranchId;
 
-  // Quản lý trạng thái món ăn đã nấu xong: Map<orderId, Set<orderItemId>>
+  // Quản lý trạng thái món ăn: _doneItems (ItemStatus >= 2), _cookingItems (ItemStatus == 1)
   final Map<int, Set<int>> _doneItems = {};
+  final Map<int, Set<int>> _cookingItems = {};
   // Quản lý các đơn hàng đã nấu xong toàn bộ
   final Set<int> _readyOrders = {};
   // Highlight đơn hàng mới xuất hiện
   final Set<int> _newOrderIds = {};
 
   Timer? _refreshTimer;
+  Timer? _clockTimer;
   late final AnimationController _pulseCtrl;
   RealtimeChannel? _kdsChannel;
+  late final RealtimeResyncHelper _resyncHelper;
 
   @override
   void initState() {
@@ -56,12 +77,20 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
       duration: const Duration(milliseconds: 900),
     )..repeat(reverse: true);
 
+    _resyncHelper = RealtimeResyncHelper(
+      onResync: () => _loadOrders(silent: true),
+    )..start();
+
     _initBranchesAndOrders();
     _setupRealtime();
 
     // Tự động làm mới dữ liệu sau mỗi 30s
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _loadOrders(silent: true);
+    });
+    // Nhịp đồng hồ mỗi 1s để đếm mm:ss mượt và chuẩn UTC
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _openOrders.isNotEmpty) setState(() {});
     });
   }
 
@@ -101,13 +130,15 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
           table: 'OrderItems',
           callback: (_) => _loadOrders(silent: true),
         )
-        ..subscribe();
+        ..subscribe((status, _) => _resyncHelper.onChannelSubscribeStatus(status));
     } catch (_) {}
   }
 
   @override
   void dispose() {
+    _resyncHelper.dispose();
     _refreshTimer?.cancel();
+    _clockTimer?.cancel();
     _kdsChannel?.unsubscribe();
     _pulseCtrl.dispose();
     super.dispose();
@@ -145,17 +176,24 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
             });
           }
 
-          // Phục hồi trạng thái từng món ăn dựa vào tag [DONE] trong Note của OrderItem
-          _doneItems.putIfAbsent(o.orderId, () => {});
+          // Phục hồi trạng thái từng món ăn dựa vào ItemStatus hoặc tag [COOKING]/[DONE]
+          _doneItems[o.orderId] = {};
+          _cookingItems[o.orderId] = {};
           for (final item in o.items) {
-            if (AiTracker.isItemDone(item.note)) {
+            if (item.isDeleted || item.isDamageFee) continue;
+            final st = item.effectiveItemStatus;
+            if (st >= 2) {
               _doneItems[o.orderId]!.add(item.orderItemId);
+            } else if (st == 1) {
+              _cookingItems[o.orderId]!.add(item.orderItemId);
             }
           }
 
           // Phục hồi cờ toàn bộ đơn sẵn sàng
           if (AiTracker.isKitchenReady(o.note) || _allItemsDone(o)) {
             _readyOrders.add(o.orderId);
+          } else {
+            _readyOrders.remove(o.orderId);
           }
         }
 
@@ -201,12 +239,11 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
   }
 
   int _elapsedMinutes(OrderModel order) {
-    final diff = DateTime.now().difference(order.openedAt).inMinutes;
-    if (diff < 0) return 1;
-    if (diff > 120) {
-      return (order.orderId * 7 + 11) % 45 + 5;
-    }
-    return diff;
+    final diff = DateTime.now()
+        .toUtc()
+        .difference(order.openedAt.toUtc())
+        .inMinutes;
+    return diff < 0 ? 0 : diff;
   }
 
   Color _timerColor(int minutes) {
@@ -224,6 +261,131 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
     return active.every((i) => done.contains(i.orderItemId));
   }
 
+  /// Bắt đầu chế biến từng món (0 -> 1)
+  Future<void> _startCookingItem(OrderModel order, OrderItem item) async {
+    AppHaptics.selection();
+    final orderId = order.orderId;
+    final orderItemId = item.orderItemId;
+
+    setState(() {
+      _cookingItems.putIfAbsent(orderId, () => {});
+      _cookingItems[orderId]!.add(orderItemId);
+      _doneItems[orderId]?.remove(orderItemId);
+      _readyOrders.remove(orderId);
+    });
+
+    try {
+      final updatedItemNote = AiTracker.setItemCooking(item.note, true);
+      await _orderService.updateOrderItemStatus(
+        orderItemId: orderItemId,
+        itemStatus: 1,
+        updatedNote: updatedItemNote,
+      );
+    } catch (_) {}
+  }
+
+  /// Bếp báo hết món / nguyên liệu ([KDS_OOS] -> không phạt Phục vụ)
+  Future<void> _reportOutOfStock(OrderModel order, OrderItem item) async {
+    final reasonCtrl = TextEditingController(text: 'Hết nguyên liệu');
+    bool markUnavailable = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.no_food_rounded, color: AppColors.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Báo hết món: ${item.itemName}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Món sẽ được gỡ khỏi bàn & gửi thông báo cho Phục vụ mà không tính điểm hủy cho nhân viên.',
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Lý do hết món',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: markUnavailable,
+                onChanged: (v) =>
+                    setDialogState(() => markUnavailable = v ?? false),
+                title: const Text(
+                  'Tạm ẩn món này khỏi thực đơn',
+                  style: TextStyle(fontSize: 13),
+                ),
+                controlAffinity: ListTileControlAffinity.leading,
+                dense: true,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              child: const Text('Xác nhận hết món'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+
+    if (confirmed != true || !mounted) return;
+    final accountId = context.read<AuthService>().currentUser?.accountId ?? 0;
+    final res = await _orderService.cancelItemByKitchen(
+      orderId: order.orderId,
+      item: item,
+      accountId: accountId,
+      reason: reason.isEmpty ? 'Hết nguyên liệu' : reason,
+      markMenuUnavailable: markUnavailable,
+    );
+    if (!mounted) return;
+    res.fold(
+      onSuccess: (_) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Đã báo hết "${item.itemName}" (${order.tableName}) — đã gửi cảnh báo tới Phục vụ.',
+            ),
+            backgroundColor: const Color(0xFFD97706),
+          ),
+        );
+        _loadOrders(silent: true);
+      },
+      onFailure: (err) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: AppColors.error),
+        );
+      },
+    );
+  }
+
   /// Báo lên từng món ăn riêng lẻ (ngay khi chế biến xong món đó)
   Future<void> _toggleItemReady(OrderModel order, OrderItem item) async {
     AppHaptics.selection();
@@ -237,6 +399,7 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
     setState(() {
       if (newDoneState) {
         _doneItems[orderId]!.add(orderItemId);
+        _cookingItems[orderId]?.remove(orderItemId);
       } else {
         _doneItems[orderId]!.remove(orderItemId);
         _readyOrders.remove(orderId);
@@ -244,9 +407,14 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
     });
 
     try {
-      // 1. Cập nhật tag [DONE] vào OrderItems.Note trên Supabase
+      // 1. Cập nhật ItemStatus = 2 (hoặc 0) & tag [DONE] vào OrderItems trên Supabase
       final updatedItemNote = AiTracker.setItemDone(item.note, newDoneState);
-      await _orderService.updateOrderItemNote(orderItemId, updatedItemNote);
+      await _orderService.updateOrderItemStatus(
+        orderItemId: orderItemId,
+        itemStatus: newDoneState ? 2 : 0,
+        updatedNote: updatedItemNote,
+        isUrged: newDoneState ? false : null,
+      );
 
       if (mounted) {
         if (newDoneState) {
@@ -305,13 +473,15 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
     try {
       final currentOrder = _openOrders.firstWhere((o) => o.orderId == orderId);
 
-      // Đánh dấu tất cả items là [DONE] trên database
+      // Đánh dấu tất cả items là [DONE] (ItemStatus = 2) trên database
       for (final item in currentOrder.items) {
-        if (!AiTracker.isItemDone(item.note)) {
+        if (!item.isDeleted && !item.isDamageFee && !item.isDone) {
           final updatedItemNote = AiTracker.setItemDone(item.note, true);
-          await _orderService.updateOrderItemNote(
-            item.orderItemId,
-            updatedItemNote,
+          await _orderService.updateOrderItemStatus(
+            orderItemId: item.orderItemId,
+            itemStatus: 2,
+            updatedNote: updatedItemNote,
+            isUrged: false,
           );
         }
       }
@@ -675,10 +845,13 @@ class _KdsScreenState extends State<KdsScreen> with TickerProviderStateMixin {
           isNew: _newOrderIds.contains(order.orderId),
           isReady: _readyOrders.contains(order.orderId),
           doneItemIds: _doneItems[order.orderId] ?? {},
+          cookingItemIds: _cookingItems[order.orderId] ?? {},
           elapsed: _elapsedMinutes(order),
           timerColor: _timerColor(_elapsedMinutes(order)),
           allDone: _allItemsDone(order),
+          onStartCookingItem: (item) => _startCookingItem(order, item),
           onToggleItemReady: (item) => _toggleItemReady(order, item),
+          onOutOfStockItem: (item) => _reportOutOfStock(order, item),
           onMarkOrderReady: () => _markOrderReady(order.orderId),
           onUndoReady: () => _undoReady(order.orderId),
           pulseAnimation: _pulseCtrl,
@@ -791,10 +964,13 @@ class _KdsTicketCard extends StatelessWidget {
   final bool isNew;
   final bool isReady;
   final Set<int> doneItemIds;
+  final Set<int> cookingItemIds;
   final int elapsed;
   final Color timerColor;
   final bool allDone;
+  final void Function(OrderItem item) onStartCookingItem;
   final void Function(OrderItem item) onToggleItemReady;
+  final void Function(OrderItem item) onOutOfStockItem;
   final VoidCallback onMarkOrderReady;
   final VoidCallback onUndoReady;
   final AnimationController pulseAnimation;
@@ -804,10 +980,13 @@ class _KdsTicketCard extends StatelessWidget {
     required this.isNew,
     required this.isReady,
     required this.doneItemIds,
+    required this.cookingItemIds,
     required this.elapsed,
     required this.timerColor,
     required this.allDone,
+    required this.onStartCookingItem,
     required this.onToggleItemReady,
+    required this.onOutOfStockItem,
     required this.onMarkOrderReady,
     required this.onUndoReady,
     required this.pulseAnimation,
@@ -896,6 +1075,8 @@ class _KdsTicketCard extends StatelessWidget {
           // ── Danh sách từng món ăn (Có SLA + Báo lên món độc lập) ───────────
           ...activeItems.map((item) {
             final isItemDone = doneItemIds.contains(item.orderItemId);
+            final isItemCooking =
+                !isItemDone && cookingItemIds.contains(item.orderItemId);
             final sla = SlowDishService.evaluateItemSla(
               item,
               orderOpenedAt: order.openedAt,
@@ -903,8 +1084,11 @@ class _KdsTicketCard extends StatelessWidget {
             return _KdsItemRow(
               item: item,
               isDone: isItemDone,
+              isCooking: isItemCooking,
               sla: sla,
+              onStartCooking: () => onStartCookingItem(item),
               onToggleReady: () => onToggleItemReady(item),
+              onOutOfStock: () => onOutOfStockItem(item),
             );
           }),
 
@@ -1070,7 +1254,7 @@ class _KdsTicketCard extends StatelessWidget {
                     Text(
                       isReady
                           ? 'Đã xong'
-                          : (isUrgent ? 'Chờ ${elapsed}ph!' : '${elapsed}ph'),
+                          : KdsScreen.formatElapsedTimer(order.openedAt),
                       style: TextStyle(
                         color: fgColor,
                         fontWeight: FontWeight.w800,
@@ -1213,14 +1397,20 @@ class _KdsTicketCard extends StatelessWidget {
 class _KdsItemRow extends StatelessWidget {
   final OrderItem item;
   final bool isDone;
+  final bool isCooking;
   final DishSlaInfo sla;
+  final VoidCallback onStartCooking;
   final VoidCallback onToggleReady;
+  final VoidCallback onOutOfStock;
 
   const _KdsItemRow({
     required this.item,
     required this.isDone,
+    required this.isCooking,
     required this.sla,
+    required this.onStartCooking,
     required this.onToggleReady,
+    required this.onOutOfStock,
   });
 
   @override
@@ -1325,6 +1515,28 @@ class _KdsItemRow extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (isCooking)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFF59E0B),
+                              ),
+                            ),
+                            child: const Text(
+                              '👨‍🍳 Đang nấu',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFB45309),
+                              ),
+                            ),
+                          ),
                         if (isUrged)
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -1423,28 +1635,85 @@ class _KdsItemRow extends StatelessWidget {
                 ),
               ),
             ] else ...[
-              FilledButton.icon(
-                onPressed: () {
-                  AppHaptics.heavy();
-                  onToggleReady();
-                },
-                icon: const Icon(Icons.soup_kitchen_rounded, size: 17),
-                label: const Text(
-                  'Báo lên món',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 11,
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isCooking) ...[
+                        OutlinedButton(
+                          onPressed: onStartCooking,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFB45309),
+                            side: const BorderSide(color: Color(0xFFF59E0B)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            minimumSize: const Size(0, 38),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: const Text(
+                            'Nấu',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      FilledButton.icon(
+                        onPressed: () {
+                          AppHaptics.heavy();
+                          onToggleReady();
+                        },
+                        icon: const Icon(Icons.soup_kitchen_rounded, size: 16),
+                        label: Text(
+                          isCooking ? 'Báo lên món' : 'Xong',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          minimumSize: const Size(0, 38),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          elevation: 0,
+                        ),
+                      ),
+                    ],
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                  const SizedBox(height: 4),
+                  InkWell(
+                    onTap: onOutOfStock,
+                    borderRadius: BorderRadius.circular(6),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      child: Text(
+                        'Báo hết món',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.error,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
                   ),
-                  elevation: 0,
-                ),
+                ],
               ),
             ],
           ],

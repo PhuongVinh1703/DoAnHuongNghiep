@@ -11,6 +11,7 @@ class Reservation {
   final String? note;
   final String? managerNote;
   final int? customerId;
+  final int? _assignedTableIdCol;
 
   Reservation({
     required this.reservationId,
@@ -25,10 +26,14 @@ class Reservation {
     this.note,
     this.managerNote,
     this.customerId,
-  });
+    int? assignedTableId,
+  }) : _assignedTableIdCol = assignedTableId;
 
-  /// ID bàn được xếp cho phiếu đặt chỗ này (trích xuất từ tag [TABLE:id|name])
+  /// ID bàn được xếp cho phiếu đặt chỗ này (ưu tiên cột AssignedTableId, fallback tag [TABLE:id|name])
   int? get assignedTableId {
+    if (_assignedTableIdCol != null && _assignedTableIdCol > 0) {
+      return _assignedTableIdCol;
+    }
     final raw = managerNote;
     if (raw == null || raw.isEmpty) return null;
     final match = RegExp(r'\[TABLE:(\d+)\|([^\]]+)\]').firstMatch(raw);
@@ -155,6 +160,7 @@ class Reservation {
       note:          json['note'] ?? json['Note'],
       managerNote:   json['managerNote'] ?? json['ManagerNote'],
       customerId:    json['customerId'] ?? json['CustomerId'],
+      assignedTableId: (json['assignedTableId'] ?? json['AssignedTableId'] as num?)?.toInt(),
     );
   }
 
@@ -171,6 +177,7 @@ class Reservation {
       'createdAt': createdAt.toIso8601String(),
       'managerNote': managerNote,
       'customerId': customerId,
+      'assignedTableId': assignedTableId,
     };
   }
 }

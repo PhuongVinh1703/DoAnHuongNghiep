@@ -1,7 +1,9 @@
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
-import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
+import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
+import 'package:doanquanlyquananai_mobileapp/models/order/order_item.dart';
+import 'package:doanquanlyquananai_mobileapp/services/action_log_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class OrderService {
@@ -455,6 +457,131 @@ class OrderService {
     }
   }
 
+  /// Cập nhật trạng thái bếp chuẩn hóa cho từng món (`ItemStatus`: 0=Pending, 1=Cooking, 2=Ready, 3=Served),
+  /// đồng thời dual-write timestamp (`CookingStartedAt`/`ReadyAt`/`ServedAt`) và fallback Note nếu DB chưa migrate.
+  Future<ApiResult<void>> updateOrderItemStatus({
+    required int orderItemId,
+    required int itemStatus,
+    String? updatedNote,
+    bool? isUrged,
+  }) async {
+    final nowIso = TimeUtils.nowUtcIso();
+    final payload = <String, dynamic>{
+      'ItemStatus': itemStatus,
+      if (itemStatus == 1) 'CookingStartedAt': nowIso,
+      if (itemStatus == 2) 'ReadyAt': nowIso,
+      if (itemStatus == 3) 'ServedAt': nowIso,
+      'Note': ?updatedNote,
+      if (isUrged != null || itemStatus >= 2) 'IsUrged': isUrged ?? false,
+    };
+
+    try {
+      try {
+        await _db
+            .from('OrderItems')
+            .update(payload)
+            .eq('OrderItemId', orderItemId);
+      } on PostgrestException catch (pe) {
+        if (pe.code == '42703' || pe.code == 'PGRST204') {
+          if (updatedNote != null) {
+            await _db
+                .from('OrderItems')
+                .update({'Note': updatedNote})
+                .eq('OrderItemId', orderItemId);
+          }
+        } else {
+          rethrow;
+        }
+      }
+      return ApiResult.success(null);
+    } catch (e) {
+      return ApiResult.failure('Lỗi cập nhật trạng thái chế biến món: $e');
+    }
+  }
+
+  /// Bếp báo hết món / nguyên liệu: hủy mềm duy nhất OrderItem với tag `[KDS_OOS]`,
+  /// không chạm `Orders.Note` (không làm tăng `voidCount`/`rac` của Phục vụ),
+  /// cập nhật lại Subtotal đơn và tùy chọn tạm ẩn món khỏi thực đơn.
+  Future<ApiResult<void>> cancelItemByKitchen({
+    required int orderId,
+    required OrderItem item,
+    required int accountId,
+    required String reason,
+    bool markMenuUnavailable = false,
+  }) async {
+    try {
+      final orderCheck = await _db
+          .from('Orders')
+          .select('Status')
+          .eq('OrderId', orderId)
+          .maybeSingle();
+      if (orderCheck == null || orderCheck['Status'] != 0) {
+        return ApiResult.failure('Đơn hàng đã đóng, không thể hủy món từ KDS.');
+      }
+
+      final cleanReason = reason.trim().isEmpty
+          ? 'Hết nguyên liệu'
+          : reason.trim();
+      final existingClean = AiTracker.cleanDisplayNote(item.note);
+      final noteParts = <String>[
+        if (existingClean.isNotEmpty) existingClean,
+        'Hết món: $cleanReason',
+        AiTracker.itemKdsOutOfStockTag,
+      ];
+      final updatedNote = noteParts.join(' ').trim();
+
+      await _db
+          .from('OrderItems')
+          .update({'IsDeleted': true, 'Note': updatedNote})
+          .eq('OrderItemId', item.orderItemId);
+
+      // Tính lại Subtotal từ các món còn hiệu lực
+      final remaining = await _db
+          .from('OrderItems')
+          .select('Quantity, UnitPrice')
+          .eq('OrderId', orderId)
+          .neq('IsDeleted', true);
+      double newSubtotal = 0;
+      for (final row in (remaining as List)) {
+        final qty = (row['Quantity'] as num?)?.toInt() ?? 0;
+        final price = (row['UnitPrice'] as num? ?? 0).toDouble();
+        newSubtotal += qty * price;
+      }
+      await _db
+          .from('Orders')
+          .update({'Subtotal': newSubtotal})
+          .eq('OrderId', orderId);
+
+      if (markMenuUnavailable && item.itemId > 0) {
+        try {
+          await _db
+              .from('MenuItems')
+              .update({'IsAvailable': false})
+              .eq('ItemId', item.itemId);
+        } catch (_) {}
+      }
+
+      await ActionLogService().logAction(
+        accountId: accountId,
+        actionType: ActionLogType.kitchenOutOfStock,
+        orderId: orderId,
+        isFlagged: false,
+        details: {
+          'orderItemId': item.orderItemId,
+          'itemId': item.itemId,
+          'itemName': item.itemName,
+          'reason': cleanReason,
+          'markMenuUnavailable': markMenuUnavailable,
+          'summary': 'Bếp báo hết món "${item.itemName}": $cleanReason',
+        },
+      );
+
+      return ApiResult.success(null);
+    } catch (e) {
+      return ApiResult.failure('Lỗi báo hết món từ Bếp: $e');
+    }
+  }
+
   /// Đọc Note mới nhất từ DB rồi chỉ cập nhật tag cần thiết để tránh ghi đè chéo giữa KDS và Phục vụ.
   Future<ApiResult<OrderModel>> patchOrderNote(
     int orderId, {
@@ -483,9 +610,7 @@ class OrderService {
         return await getOrderById(orderId);
       }
 
-      final openedAt = row['OpenedAt'] != null
-          ? DateTime.tryParse(row['OpenedAt'].toString())
-          : null;
+      final openedAt = TimeUtils.tryParseServerToLocal(row['OpenedAt']);
       final mergedTracker = tracker != null
           ? AiTracker.mergeFromOrderNote(
               latestNote,
@@ -505,7 +630,29 @@ class OrderService {
         mergeSplitCount: mergeSplitCount,
       );
 
-      await _db.from('Orders').update({'Note': nextNote}).eq('OrderId', orderId);
+      final structuredPayload = <String, dynamic>{
+        'Note': nextNote,
+        'IsKitchenReady': AiTracker.isKitchenReady(nextNote),
+        'IsPaymentRequested': AiTracker.isPaymentRequested(nextNote),
+        'SlaCompPercent': AiTracker.extractSlaCompPercent(nextNote),
+        'CustomerPhone': AiTracker.extractCustomerPhone(nextNote),
+        'MergeSplitCount': AiTracker.extractMergeSplitCount(nextNote),
+      };
+      try {
+        await _db
+            .from('Orders')
+            .update(structuredPayload)
+            .eq('OrderId', orderId);
+      } on PostgrestException catch (pe) {
+        if (pe.code == '42703' || pe.code == 'PGRST204') {
+          await _db
+              .from('Orders')
+              .update({'Note': nextNote})
+              .eq('OrderId', orderId);
+        } else {
+          rethrow;
+        }
+      }
       return await getOrderById(orderId);
     } catch (e) {
       return ApiResult.failure('Lỗi đồng bộ ghi chú đơn hàng: $e');

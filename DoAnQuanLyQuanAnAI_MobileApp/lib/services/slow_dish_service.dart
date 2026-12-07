@@ -66,7 +66,8 @@ class SlowDishService {
 
     final refNow = now ?? DateTime.now();
     final start = item.addedAt ?? orderOpenedAt ?? refNow;
-    final elapsed = refNow.difference(start).inMinutes.clamp(0, 10000);
+    final elapsed =
+        refNow.toUtc().difference(start.toUtc()).inMinutes.clamp(0, 10000);
     final warningThreshold = (target * 0.8).floor();
 
     if (elapsed > target) {
@@ -185,18 +186,21 @@ class SlowDishService {
     required String reason,
     required int accountId,
     required int userRole,
+    int? approvedByManagerId,
   }) async {
     if (discountPercent <= 0) {
       return ApiResult.failure('Phần trăm bồi hoàn phải lớn hơn 0%.');
     }
     final isManagerOrOwner =
         userRole == AppConstants.roleOwner || userRole == AppConstants.roleManager;
-    if (discountPercent > 10.0 && !isManagerOrOwner) {
+    final hasManagerApproval = isManagerOrOwner || approvedByManagerId != null;
+    if (!hasManagerApproval) {
       return ApiResult.failure(
-        'Mức bồi hoàn trên 10% cần Quản lý hoặc Chủ quán phê duyệt.',
+        'Mức bồi hoàn giảm giá SLA cần Quản lý hoặc Chủ quán phê duyệt.',
       );
     }
     final cappedPct = discountPercent.clamp(1.0, 50.0);
+    final effectiveApproverId = approvedByManagerId ?? accountId;
 
     try {
       final patched = await _orderSvc.patchOrderNote(
@@ -211,7 +215,7 @@ class SlowDishService {
           'RecoveryType': 'DISCOUNT_PCT',
           'DiscountPercent': cappedPct,
           'Reason': reason,
-          'ApprovedBy': isManagerOrOwner ? accountId : null,
+          'ApprovedBy': effectiveApproverId,
           'CreatedBy': accountId,
         });
       } catch (_) {}
@@ -223,6 +227,7 @@ class SlowDishService {
         details: {
           'recoveryType': 'DISCOUNT_PCT',
           'discountPercent': cappedPct,
+          'approvedBy': effectiveApproverId,
           'reason': reason,
           'summary':
               'Bồi hoàn lên món chậm -${cappedPct.toStringAsFixed(0)}% cho Đơn #$orderId: $reason',

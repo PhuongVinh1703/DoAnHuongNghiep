@@ -1,7 +1,9 @@
 import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/money_formatter.dart';
 import 'package:doanquanlyquananai_mobileapp/models/invoice/checkout_response.dart';
 import 'package:doanquanlyquananai_mobileapp/models/invoice/invoice.dart';
+import 'package:doanquanlyquananai_mobileapp/services/asset_damage_service.dart';
 import 'package:intl/intl.dart';
 
 /// Tiện ích định dạng hóa đơn in nhiệt chuẩn khổ giấy 58mm / 80mm (ESC/POS text).
@@ -72,14 +74,42 @@ class ReceiptFormatter {
     buf.writeln(divider);
 
     if (items.isNotEmpty) {
+      final damageItems = items
+          .where(
+            (i) =>
+                AiTracker.isDamageFeeItem(i.note) ||
+                i.itemName == AssetDamageService.systemDamageItemName,
+          )
+          .toList();
+      final foodItems = items
+          .where(
+            (i) =>
+                !AiTracker.isDamageFeeItem(i.note) &&
+                i.itemName != AssetDamageService.systemDamageItemName,
+          )
+          .toList();
+
       buf.writeln(_twoCol('Mon (SL x Gia)', 'Thanh tien', w));
       buf.writeln(divider);
-      for (final item in items) {
+      for (final item in foodItems) {
         buf.writeln(item.itemName);
         final qtyPrice =
             '  ${item.quantity} x ${MoneyFormatter.format(item.unitPrice)}';
         final lineAmt = MoneyFormatter.format(item.lineTotal);
         buf.writeln(_twoCol(qtyPrice, lineAmt, w));
+      }
+      if (damageItems.isNotEmpty) {
+        buf.writeln(divider);
+        buf.writeln('Phu thu hu hai / do vo:');
+        for (final item in damageItems) {
+          final cleanNote = AiTracker.cleanDisplayNote(item.note);
+          final label = cleanNote.isNotEmpty ? cleanNote : item.itemName;
+          buf.writeln(label);
+          final qtyPrice =
+              '  ${item.quantity} x ${MoneyFormatter.format(item.unitPrice)}';
+          final lineAmt = MoneyFormatter.format(item.lineTotal);
+          buf.writeln(_twoCol(qtyPrice, lineAmt, w));
+        }
       }
       buf.writeln(divider);
     }

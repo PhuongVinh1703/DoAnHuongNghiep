@@ -3,6 +3,7 @@ import 'package:doanquanlyquananai_mobileapp/core/storage/local_cache.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/menu/menu_category.dart';
 import 'package:doanquanlyquananai_mobileapp/models/menu/menu_item.dart';
+import 'package:doanquanlyquananai_mobileapp/services/asset_damage_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MenuService {
@@ -52,7 +53,10 @@ class MenuService {
     if (!forceRefresh) {
       final cached = LocalCache.getMenuItems();
       if (cached != null) {
-        var list = cached.map(MenuItemModel.fromJson).toList();
+        var list = cached
+            .map(MenuItemModel.fromJson)
+            .where((i) => i.name != AssetDamageService.systemDamageItemName)
+            .toList();
         if (categoryId != null && categoryId != 0) {
           list = list.where((i) => i.categoryId == categoryId).toList();
         }
@@ -68,7 +72,10 @@ class MenuService {
         query = query.eq('CategoryId', categoryId);
       }
       final res = await query.order('CategoryId');
-      final list = (res as List).map((e) => MenuItemModel.fromJson(e)).toList();
+      final list = (res as List)
+          .map((e) => MenuItemModel.fromJson(e))
+          .where((i) => i.name != AssetDamageService.systemDamageItemName)
+          .toList();
       if (categoryId == null || categoryId == 0) {
         await LocalCache.saveMenuItems(list.map((e) => e.toJson()).toList());
       }
@@ -84,7 +91,10 @@ class MenuService {
           .from('MenuItems')
           .select('*, MenuCategories(Name)')
           .order('CategoryId');
-      final list = (res as List).map((e) => MenuItemModel.fromJson(e)).toList();
+      final list = (res as List)
+          .map((e) => MenuItemModel.fromJson(e))
+          .where((i) => i.name != AssetDamageService.systemDamageItemName)
+          .toList();
       return ApiResult.success(list);
     } catch (e) {
       return ApiResult.failure('Không thể tải thực đơn: $e');

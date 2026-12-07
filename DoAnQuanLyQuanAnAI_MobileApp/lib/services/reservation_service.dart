@@ -143,7 +143,12 @@ class ReservationService {
     }
   }
 
-  Future<ApiResult<void>> updateStatus(int id, int status, {String? managerNote}) async {
+  Future<ApiResult<void>> updateStatus(
+    int id,
+    int status, {
+    String? managerNote,
+    int? assignedTableId,
+  }) async {
     try {
       final data = <String, dynamic>{
         'Status': status,
@@ -152,7 +157,20 @@ class ReservationService {
       if (managerNote != null) {
         data['ManagerNote'] = managerNote;
       }
-      await _db.from('Reservations').update(data).eq('ReservationId', id);
+      if (assignedTableId != null) {
+        data['AssignedTableId'] = assignedTableId;
+      }
+      try {
+        await _db.from('Reservations').update(data).eq('ReservationId', id);
+      } on PostgrestException catch (pe) {
+        if (assignedTableId != null &&
+            (pe.code == '42703' || pe.code == 'PGRST204')) {
+          data.remove('AssignedTableId');
+          await _db.from('Reservations').update(data).eq('ReservationId', id);
+        } else {
+          rethrow;
+        }
+      }
       return ApiResult.success(null);
     } catch (e) {
       return ApiResult.failure('Không thể cập nhật trạng thái: $e');

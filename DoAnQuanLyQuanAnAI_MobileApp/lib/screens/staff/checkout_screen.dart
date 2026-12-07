@@ -4,6 +4,8 @@ import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
 import 'package:doanquanlyquananai_mobileapp/core/constants/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/money_formatter.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/checkout_calculator.dart';
+import 'package:doanquanlyquananai_mobileapp/services/asset_damage_service.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_haptics.dart';
 import 'package:doanquanlyquananai_mobileapp/core/storage/secure_storage.dart';
 import 'package:doanquanlyquananai_mobileapp/models/customer/customer.dart';
@@ -63,32 +65,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   static const double _vat = 8.0;
 
-  double get _slaCompPct => AiTracker.extractSlaCompPercent(widget.order.note);
+  double get _slaCompPct => widget.order.slaCompPercent;
 
-  double get _subtotal => widget.order.subtotal;
-  double get _discount {
-    if (_voucher != null) {
-      return (_subtotal * _voucher!.discountAmount / 100).clamp(0.0, _subtotal);
-    }
-    if (_campaign != null) {
-      final raw = _subtotal * _campaign!.discountValue / 100;
-      final maxCap = _campaign!.maxDiscountAmount;
-      final capped = (maxCap != null && maxCap > 0 && raw > maxCap)
-          ? maxCap
-          : raw;
-      return capped.clamp(0.0, _subtotal);
-    }
-    if (_slaCompPct > 0) {
-      return (_subtotal * _slaCompPct / 100).clamp(0.0, _subtotal);
-    }
-    return 0.0;
+  double get _foodSubtotal => widget.order.foodSubtotal;
+  double get _damageFeeTotal => widget.order.damageFeeTotal;
+
+  CheckoutBreakdown get _breakdown {
+    final manualPct = _voucher != null
+        ? _voucher!.discountAmount
+        : (_campaign != null ? _campaign!.discountValue : 0.0);
+    return CheckoutCalculator.calculate(
+      foodSubtotal: _foodSubtotal,
+      damageFeeTotal: _damageFeeTotal,
+      voucherOrCampaignPercent: manualPct,
+      maxCampaignDiscount: _campaign?.maxDiscountAmount,
+      slaCompPercent: _slaCompPct,
+      vatPercent: _vat,
+    );
   }
 
-  double get _taxableSubtotal =>
-      (_subtotal - _discount).clamp(0.0, double.infinity);
-  double get _vatAmount => _taxableSubtotal * _vat / 100;
-  double get _total =>
-      (_taxableSubtotal + _vatAmount).clamp(0.0, double.infinity);
+  double get _discount => _breakdown.totalDiscountAmount;
+  double get _vatAmount => _breakdown.vatAmount;
+  double get _total => _breakdown.totalAmount;
 
   void _updateSelectedCustomer(Customer? nextCustomer) {
     final prevId = _customer?.customerId;
@@ -139,7 +137,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     final vResult = await _customerSvc.validateVoucher(
       code,
-      _subtotal,
+      _foodSubtotal,
       customerId: _customer?.customerId,
     );
     if (vResult.isSuccess && vResult.data != null) {
@@ -156,7 +154,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
 
-    final cResult = await _discountSvc.validateCampaign(code, _subtotal);
+    final cResult = await _discountSvc.validateCampaign(code, _foodSubtotal);
     if (!mounted) return;
     setState(() => _isValidatingVoucher = false);
 
@@ -188,6 +186,42 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (widget.order.items.isEmpty) {
       AppSnackbar.showError(context, 'Đơn hàng chưa có món nào.');
       return;
+    }
+
+    bool allowPendingDamage = false;
+    final pendingReports = await AssetDamageService().getPendingReportsForOrder(
+      widget.order.orderId,
+    );
+    if (!mounted) return;
+    if (pendingReports.isNotEmpty) {
+      final summary = pendingReports
+          .map((r) => '• ${r.quantity}x ${r.assetName} (${MoneyFormatter.format(r.amount)})')
+          .join('\n');
+      final bypass = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text(
+            'Có phiếu đổ vỡ chờ duyệt',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          content: Text(
+            'Đơn hàng đang có ${pendingReports.length} báo cáo hư hại tài sản chưa được Quản lý phê duyệt:\n\n$summary\n\nVui lòng báo Quản lý duyệt trước để tính đúng phụ thu đền bù.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Đóng để Quản lý duyệt'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: AppColors.error),
+              child: const Text('Vẫn thanh toán'),
+            ),
+          ],
+        ),
+      );
+      if (bypass != true || !mounted) return;
+      allowPendingDamage = true;
     }
 
     if (_paymentMethod == 2) {
@@ -222,8 +256,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       discountCampaignCode: _campaign?.code,
       appliedDiscountPercent: _voucher != null
           ? _voucher!.discountAmount
-          : (_campaign != null ? _campaign!.discountValue : _slaCompPct),
+          : (_campaign != null ? _campaign!.discountValue : 0.0),
       vatPercent: _vat,
+      allowPendingDamage: allowPendingDamage,
     );
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -332,50 +367,108 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     child: child,
   );
 
-  Widget _orderSummaryCard() => _card(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _sectionTitle('📋 Đơn hàng — ${widget.order.tableName}'),
-        ...widget.order.items.map((item) {
-          final cleanNote = AiTracker.cleanDisplayNote(item.note);
-          final cartItem = CartItem(
-            menuItem: MenuItemModel(
-              itemId: item.itemId,
-              categoryId: 0,
-              name: item.itemName,
-              description: '',
-              price: item.unitPrice,
-              emoji: item.emoji ?? '🍽️',
-              imagePath: item.imagePath,
-              isAvailable: true,
-              categoryName: '',
+  Widget _orderSummaryCard() {
+    final foodItems = widget.order.foodItems;
+    final damageItems = widget.order.damageFeeItems;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('📋 Đơn hàng — ${widget.order.tableName}'),
+          ...foodItems.map((item) {
+            final cleanNote = AiTracker.cleanDisplayNote(item.note);
+            final cartItem = CartItem(
+              menuItem: MenuItemModel(
+                itemId: item.itemId,
+                categoryId: 0,
+                name: item.itemName,
+                description: '',
+                price: item.unitPrice,
+                emoji: item.emoji ?? '🍽️',
+                imagePath: item.imagePath,
+                isAvailable: true,
+                categoryName: '',
+              ),
+              quantity: item.quantity,
+              note: cleanNote.isNotEmpty ? cleanNote : null,
+            );
+            return OrderItemTile(item: cartItem, isEditable: false);
+          }),
+          if (damageItems.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '💥 Phụ thu hư hại / đổ vỡ (Không giảm giá & không tích điểm)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.error,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ...damageItems.map((item) {
+                    final label = AiTracker.cleanDisplayNote(item.note);
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${label.isNotEmpty ? label : item.itemName} (x${item.quantity})',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            MoneyFormatter.format(item.lineTotal),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.error,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
             ),
-            quantity: item.quantity,
-            note: cleanNote.isNotEmpty ? cleanNote : null,
-          );
-          return OrderItemTile(item: cartItem, isEditable: false);
-        }),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: _showPreCheckoutBillDialog,
-            icon: const Icon(Icons.receipt_outlined, size: 18),
-            label: const Text('Xem Phiếu Tạm Tính (Bill kiểm món)'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              side: const BorderSide(color: AppColors.primary),
-              padding: const EdgeInsets.symmetric(vertical: 11),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _showPreCheckoutBillDialog,
+              icon: const Icon(Icons.receipt_outlined, size: 18),
+              label: const Text('Xem Phiếu Tạm Tính (Bill kiểm món)'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                side: const BorderSide(color: AppColors.primary),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
   void _showPreCheckoutBillDialog() {
     showDialog(
@@ -546,7 +639,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     );
                   }),
                   const Divider(thickness: 1, height: 20),
-                  _billRow('Tạm tính:', MoneyFormatter.format(_subtotal)),
+                  _billRow('Tiền món ăn:', MoneyFormatter.format(_foodSubtotal)),
+                  if (_damageFeeTotal > 0)
+                    _billRow(
+                      'Phụ thu hư hại / đổ vỡ:',
+                      MoneyFormatter.format(_damageFeeTotal),
+                      color: AppColors.error,
+                    ),
                   if (_discount > 0)
                     _billRow(
                       'Giảm giá:',
@@ -877,13 +976,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _totalsCard() => _card(
     child: Column(
       children: [
-        _totalRow('Tạm tính', _subtotal),
-        if (_discount > 0)
+        _totalRow('Tiền món ăn', _foodSubtotal),
+        if (_damageFeeTotal > 0)
           _totalRow(
-            (_voucher == null && _campaign == null && _slaCompPct > 0)
-                ? 'Bồi hoàn món trễ (-${_slaCompPct.toInt()}%)'
-                : 'Giảm giá',
-            -_discount,
+            'Phụ thu hư hại / đổ vỡ',
+            _damageFeeTotal,
+            color: AppColors.error,
+          ),
+        if (_breakdown.manualDiscountAmount > 0)
+          _totalRow(
+            'Giảm giá Voucher / KM',
+            -_breakdown.manualDiscountAmount,
+            color: AppColors.success,
+          ),
+        if (_breakdown.slaDiscountAmount > 0)
+          _totalRow(
+            'Bồi hoàn món trễ (-${_slaCompPct.toInt()}%)',
+            -_breakdown.slaDiscountAmount,
             color: AppColors.success,
           ),
         _totalRow('VAT (${_vat.toStringAsFixed(0)}%)', _vatAmount),

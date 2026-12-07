@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:doanquanlyquananai_mobileapp/core/network/realtime_resync_helper.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
@@ -25,10 +26,12 @@ class _CashierMainScreenState extends State<CashierMainScreen> {
   String? _branchName;
   int _billReqCount = 0;
   RealtimeChannel? _ordersChannel;
+  late final RealtimeResyncHelper _resyncHelper;
 
   @override
   void initState() {
     super.initState();
+    _resyncHelper = RealtimeResyncHelper(onResync: _fetchBillReqCount)..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadBranchName();
       _fetchBillReqCount();
@@ -38,6 +41,7 @@ class _CashierMainScreenState extends State<CashierMainScreen> {
 
   @override
   void dispose() {
+    _resyncHelper.dispose();
     _ordersChannel?.unsubscribe();
     super.dispose();
   }
@@ -65,18 +69,34 @@ class _CashierMainScreenState extends State<CashierMainScreen> {
       final isOwner = user?.role == AppConstants.roleOwner;
 
       final supabase = Supabase.instance.client;
-      var query = supabase
-          .from('Orders')
-          .select('OrderId, Note, TableId, DiningTables!inner(BranchId, TableName)')
-          .eq('Status', 0);
-
-      if (!isOwner && branchId != null) {
-        query = query.eq('DiningTables.BranchId', branchId);
+      Future<List<dynamic>> runBillReqQuery(bool withStructuredCols) async {
+        final cols = withStructuredCols
+            ? 'OrderId, Note, TableId, IsPaymentRequested, DiningTables!inner(BranchId, TableName)'
+            : 'OrderId, Note, TableId, DiningTables!inner(BranchId, TableName)';
+        var query = supabase.from('Orders').select(cols).eq('Status', 0);
+        if (!isOwner && branchId != null) {
+          query = query.eq('DiningTables.BranchId', branchId);
+        }
+        return await query;
       }
 
-      final res = await query;
-      final list = (res as List)
-          .where((o) => AiTracker.isPaymentRequested(o['Note']?.toString()))
+      List<dynamic> res;
+      try {
+        res = await runBillReqQuery(true);
+      } on PostgrestException catch (pe) {
+        if (pe.code == '42703' || pe.code == 'PGRST204') {
+          res = await runBillReqQuery(false);
+        } else {
+          rethrow;
+        }
+      }
+
+      final list = res
+          .where(
+            (o) =>
+                (o['IsPaymentRequested'] == true) ||
+                AiTracker.isPaymentRequested(o['Note']?.toString()),
+          )
           .toList();
 
       if (mounted) {
@@ -103,9 +123,12 @@ class _CashierMainScreenState extends State<CashierMainScreen> {
               final note = newRecord['Note']?.toString() ?? '';
               final oldNote = oldRecord['Note']?.toString() ?? '';
 
-              if (status == 0 &&
-                  AiTracker.isPaymentRequested(note) &&
-                  !AiTracker.isPaymentRequested(oldNote)) {
+              final nowBillReq = (newRecord['IsPaymentRequested'] == true) ||
+                  AiTracker.isPaymentRequested(note);
+              final wasBillReq = (oldRecord['IsPaymentRequested'] == true) ||
+                  AiTracker.isPaymentRequested(oldNote);
+
+              if (status == 0 && nowBillReq && !wasBillReq) {
                 final tableId = newRecord['TableId'];
                 if (!mounted || tableId == null) return;
 
@@ -156,7 +179,9 @@ class _CashierMainScreenState extends State<CashierMainScreen> {
             }
           },
         )
-        ..subscribe();
+        ..subscribe(
+          (status, _) => _resyncHelper.onChannelSubscribeStatus(status),
+        );
     } catch (_) {}
   }
 

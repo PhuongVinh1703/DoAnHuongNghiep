@@ -54,6 +54,7 @@ class AssetTemplate {
 class DamageReport {
   final String reportKey;
   final int? dbReportId;
+  final int? assetId;
   final int? logId;
   final int branchId;
   final String assetName;
@@ -76,6 +77,7 @@ class DamageReport {
   const DamageReport({
     required this.reportKey,
     this.dbReportId,
+    this.assetId,
     this.logId,
     required this.branchId,
     required this.assetName,

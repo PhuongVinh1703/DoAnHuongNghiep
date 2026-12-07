@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
+import 'package:doanquanlyquananai_mobileapp/services/action_log_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/auth_service.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_theme.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_haptics.dart';
 import 'package:doanquanlyquananai_mobileapp/widgets/common/menu_item_image.dart';
 import 'package:doanquanlyquananai_mobileapp/widgets/common/app_shimmer.dart';
+import 'package:doanquanlyquananai_mobileapp/widgets/order/manager_void_approval_dialog.dart';
 import 'package:doanquanlyquananai_mobileapp/services/menu_provider.dart';
 import 'package:doanquanlyquananai_mobileapp/services/order_provider.dart';
 import 'package:doanquanlyquananai_mobileapp/models/menu/menu_item.dart';
 import 'package:doanquanlyquananai_mobileapp/models/menu/menu_category.dart';
 import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
+import 'package:doanquanlyquananai_mobileapp/models/order/order_item.dart';
 import 'package:doanquanlyquananai_mobileapp/l10n/app_localizations.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/checkout_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
@@ -890,7 +894,9 @@ class _FloatingCartBar extends StatelessWidget {
                   itemBuilder: (context, index) {
                     final item = order!.items[index];
                     final cleanItemNote = AiTracker.cleanDisplayNote(item.note);
-                    final isDone = AiTracker.isItemDone(item.note);
+                    final itemStatus = item.effectiveItemStatus;
+                    final isDone = itemStatus >= 2;
+                    final isCooking = itemStatus == 1;
 
                     return Padding(
                       padding:
@@ -922,17 +928,25 @@ class _FloatingCartBar extends StatelessWidget {
                                   decoration: BoxDecoration(
                                     color: isDone
                                         ? const Color(0xFFDCFCE7)
-                                        : const Color(0xFFFEF3C7),
+                                        : (isCooking
+                                            ? const Color(0xFFFFEDD5)
+                                            : const Color(0xFFFEF3C7)),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
-                                    isDone ? '✅ Bếp đã lên món' : '⏳ Bếp đang chế biến',
+                                    isDone
+                                        ? '✅ Bếp đã lên món'
+                                        : (isCooking
+                                            ? '👨‍🍳 Bếp đang nấu'
+                                            : '⏳ Chờ bếp nhận'),
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
                                       color: isDone
                                           ? const Color(0xFF15803D)
-                                          : const Color(0xFFB45309),
+                                          : (isCooking
+                                              ? const Color(0xFFC2410C)
+                                              : const Color(0xFFB45309)),
                                     ),
                                   ),
                                 ),
@@ -941,11 +955,7 @@ class _FloatingCartBar extends StatelessWidget {
                           ),
                           // Decrease
                           GestureDetector(
-                            onTap: () {
-                              AppHaptics.light();
-                              orderProvider.updateItemQty(
-                                  item.orderItemId, item.quantity - 1);
-                            },
+                            onTap: () => _handleDecreaseItem(context, item),
                             child: Container(
                               padding: const EdgeInsets.all(4),
                               decoration: BoxDecoration(
@@ -1003,6 +1013,54 @@ class _FloatingCartBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _handleDecreaseItem(BuildContext context, OrderItem item) async {
+    AppHaptics.light();
+    if (item.effectiveItemStatus >= 1 && order != null) {
+      final user = context.read<AuthService>().currentUser;
+      final approval = await ManagerVoidApprovalDialog.show(
+        context,
+        currentAccountId: user?.accountId ?? 0,
+        currentUserRole: user?.role ?? AppConstants.roleStaff,
+        title: 'Xác nhận giảm/hủy món đã nấu',
+        subtitle:
+            'Món "${item.itemName}" đã vào bếp (${item.effectiveItemStatus >= 2 ? "đã chế biến xong" : "đang nấu"}). Cần lý do & xác nhận Quản lý.',
+      );
+      if (approval == null || !context.mounted) return;
+
+      final actorId = user?.accountId ?? 0;
+      try {
+        await Supabase.instance.client.from('ServiceRecoveries').insert({
+          'OrderId': order!.orderId,
+          'OrderItemId': item.orderItemId,
+          'RecoveryType': 'VOID_COOKED_ITEM',
+          'DiscountPercent': 0,
+          'Reason': approval.reason,
+          'ApprovedBy': approval.managerAccountId,
+          'CreatedBy': actorId,
+        });
+      } catch (_) {}
+
+      await ActionLogService().logAction(
+        accountId: actorId,
+        actionType: ActionLogType.slowDishRecovery,
+        orderId: order!.orderId,
+        isFlagged: true,
+        details: {
+          'type': 'VOID_COOKED_ITEM',
+          'orderItemId': item.orderItemId,
+          'itemName': item.itemName,
+          'newQuantity': item.quantity - 1,
+          'reason': approval.reason,
+          'approvedBy': approval.managerAccountId,
+          'summary':
+              'Hủy/giảm món đã nấu "${item.itemName}" (${item.quantity} -> ${item.quantity - 1}): ${approval.reason}',
+        },
+      );
+    }
+
+    await orderProvider.updateItemQty(item.orderItemId, item.quantity - 1);
   }
 
   String _fmtCurrency(double amount) {

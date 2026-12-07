@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:doanquanlyquananai_mobileapp/core/network/realtime_resync_helper.dart';
+import 'package:doanquanlyquananai_mobileapp/services/action_log_service.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_theme.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_haptics.dart';
@@ -58,11 +62,26 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
   int _selectedZoneIndex = 0;
 
   Timer? _clockTimer;
+  RealtimeResyncHelper? _resyncHelper;
+  RealtimeChannel? _oosChannel;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _initData());
+    _resyncHelper = RealtimeResyncHelper(
+      onResync: () {
+        if (mounted) {
+          context.read<TableProvider>().loadTables(
+            branchId: _selectedBranchId,
+            showLoading: false,
+          );
+        }
+      },
+    )..start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initData();
+      _subscribeKitchenOosAlerts();
+    });
     _clockTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) {
         context.read<TableProvider>().loadTables(
@@ -73,8 +92,61 @@ class _StaffTablesScreenState extends State<StaffTablesScreen>
     });
   }
 
+  void _subscribeKitchenOosAlerts() {
+    try {
+      final supabase = Supabase.instance.client;
+      _oosChannel = supabase.channel('public:staff_kitchen_oos_alerts')
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'ActionLogs',
+          callback: (payload) {
+            if (!mounted) return;
+            final record = payload.newRecord;
+            if (record['ActionType'] != ActionLogType.kitchenOutOfStock) return;
+            final desc = record['Description']?.toString() ?? '';
+            String msg = 'Bếp vừa báo hết món ở một bàn.';
+            try {
+              final decoded = jsonDecode(desc);
+              if (decoded is Map && decoded['summary'] != null) {
+                msg = decoded['summary'].toString();
+              }
+            } catch (_) {}
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '⚠️ $msg',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+                backgroundColor: const Color(0xFFD97706),
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          },
+        )
+        ..subscribe(
+          (status, _) => _resyncHelper?.onChannelSubscribeStatus(status),
+        );
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    _resyncHelper?.dispose();
+    _oosChannel?.unsubscribe();
     _clockTimer?.cancel();
     super.dispose();
   }

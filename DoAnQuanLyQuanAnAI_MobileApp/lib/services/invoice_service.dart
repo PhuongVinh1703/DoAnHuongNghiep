@@ -115,6 +115,22 @@ class InvoiceService {
     }
   }
 
+  /// Chỉ gửi phần chiết khấu thủ công / voucher sang AI (/predict),
+  /// loại trừ phần bồi hoàn SLA đã có Quản lý phê duyệt trong `ServiceRecoveries`.
+  static double computeManualDiscountForAi({
+    required double voucherOrCampaignPercent,
+    required double slaCompPercent,
+    required bool hasApprovedSlaRecovery,
+  }) {
+    final safeManual =
+        voucherOrCampaignPercent < 0 ? 0.0 : voucherOrCampaignPercent;
+    if (hasApprovedSlaRecovery) {
+      return safeManual;
+    }
+    if (safeManual > 0) return safeManual;
+    return slaCompPercent < 0 ? 0.0 : slaCompPercent;
+  }
+
   /// Thanh toán hóa đơn (gọi RPC checkout_order + phát hiện hành vi gian lận qua AI Module + Hybrid Fallback)
   Future<ApiResult<CheckoutResponse>> checkout({
     required int orderId,
@@ -127,6 +143,7 @@ class InvoiceService {
     String? discountCampaignCode,
     double? appliedDiscountPercent,
     double vatPercent = 8.0,
+    bool allowPendingDamage = false,
   }) async {
     try {
       // 1. Lấy thông tin order mở trước để làm dữ liệu đầu vào cho AI
@@ -134,24 +151,30 @@ class InvoiceService {
       int numItemsOrdered = 0;
       String? orderNote;
       int? orderAccountId;
+      double orderSlaComp = 0.0;
       try {
         final orderInfo = await _db
             .from('Orders')
-            .select('OpenedAt, Note, AccountId, OrderItems(Quantity, IsDeleted)')
+            .select(
+              'OpenedAt, Note, AccountId, SlaCompPercent, OrderItems(Quantity, IsDeleted)',
+            )
             .eq('OrderId', orderId)
             .eq('Status', 0)
             .maybeSingle();
 
         if (orderInfo != null) {
           orderNote = orderInfo['Note']?.toString();
-          orderAccountId = orderInfo['AccountId'] as int?;
+          orderAccountId = (orderInfo['AccountId'] as num?)?.toInt();
+          orderSlaComp =
+              (orderInfo['SlaCompPercent'] as num?)?.toDouble() ??
+              AiTracker.extractSlaCompPercent(orderNote);
           openedAt = TimeUtils.parseServerToLocal(orderInfo['OpenedAt']);
           final items = orderInfo['OrderItems'] as List? ?? [];
           numItemsOrdered = items
               .where((item) => item['IsDeleted'] != true)
               .fold<int>(
                 0,
-                (sum, item) => sum + (item['Quantity'] as int? ?? 0),
+                (sum, item) => sum + ((item['Quantity'] as num?)?.toInt() ?? 0),
               );
         }
       } catch (_) {}
@@ -163,20 +186,36 @@ class InvoiceService {
         openedAt: openedAt,
       );
 
-      // 2. Thực thi RPC checkout trong 1 transaction ACID
-      final res = await _db.rpc(
-        'checkout_order',
-        params: {
-          'p_order_id': orderId,
-          'p_account_id': accountId,
-          'p_table_id': tableId,
-          'p_payment_method': paymentMethod,
-          'p_vat_percent': vatPercent,
-          'p_customer_id': customerId,
-          'p_voucher_code': voucherCode,
-          'p_discount_campaign_code': discountCampaignCode,
-        },
-      );
+      // 2. Thực thi RPC checkout trong 1 transaction ACID (ưu tiên chữ ký 9 tham số mới)
+      final baseParams = {
+        'p_order_id': orderId,
+        'p_account_id': accountId,
+        'p_table_id': tableId,
+        'p_payment_method': paymentMethod,
+        'p_vat_percent': vatPercent,
+        'p_customer_id': customerId,
+        'p_voucher_code': voucherCode,
+        'p_discount_campaign_code': discountCampaignCode,
+      };
+      dynamic res;
+      try {
+        res = await _db.rpc(
+          'checkout_order',
+          params: {
+            ...baseParams,
+            'p_allow_pending_damage': allowPendingDamage,
+          },
+        );
+      } on PostgrestException catch (pe) {
+        final msg = pe.message.toLowerCase();
+        if (pe.code == 'PGRST202' ||
+            pe.code == '42883' ||
+            msg.contains('could not find the function')) {
+          res = await _db.rpc('checkout_order', params: baseParams);
+        } else {
+          rethrow;
+        }
+      }
 
       var checkoutResponse = CheckoutResponse.fromJson(
         res as Map<String, dynamic>,
@@ -196,8 +235,9 @@ class InvoiceService {
       }
 
       // 3. Phân tích hành vi gian lận (Ưu tiên gọi AI Microservice -> Fallback Luật thép khi AI offline)
+      bool hasApprovedSlaRecovery = false;
       try {
-        double discountPercent = appliedDiscountPercent ?? 0.0;
+        double manualDiscountPercent = appliedDiscountPercent ?? 0.0;
         if (appliedDiscountPercent == null) {
           if (discountCampaignCode != null && discountCampaignCode.isNotEmpty) {
             final campRes = await _db
@@ -206,7 +246,8 @@ class InvoiceService {
                 .eq('Code', discountCampaignCode.toUpperCase())
                 .maybeSingle();
             if (campRes != null && campRes['DiscountPercent'] != null) {
-              discountPercent = (campRes['DiscountPercent'] as num).toDouble();
+              manualDiscountPercent =
+                  (campRes['DiscountPercent'] as num).toDouble();
             }
           } else if (voucherCode != null && voucherCode.isNotEmpty) {
             final vouRes = await _db
@@ -215,15 +256,36 @@ class InvoiceService {
                 .eq('Code', voucherCode)
                 .maybeSingle();
             if (vouRes != null && vouRes['DiscountPercent'] != null) {
-              discountPercent = (vouRes['DiscountPercent'] as num).toDouble();
+              manualDiscountPercent =
+                  (vouRes['DiscountPercent'] as num).toDouble();
             }
           }
         }
 
+        // Kiểm tra bồi hoàn SLA đã được Quản lý phê duyệt trong ServiceRecoveries
+        try {
+          final slaRows = await _db
+              .from('ServiceRecoveries')
+              .select('RecoveryId')
+              .eq('OrderId', orderId)
+              .eq('RecoveryType', 'DISCOUNT_PCT')
+              .not('ApprovedBy', 'is', null)
+              .limit(1);
+          hasApprovedSlaRecovery = (slaRows as List).isNotEmpty;
+        } catch (_) {}
+
+        final double discountPercent = computeManualDiscountForAi(
+          voucherOrCampaignPercent: manualDiscountPercent,
+          slaCompPercent: orderSlaComp,
+          hasApprovedSlaRecovery: hasApprovedSlaRecovery,
+        );
+
         final sessionDuration = DateTime.now()
-            .difference(openedAt)
+            .toUtc()
+            .difference(openedAt.toUtc())
             .inSeconds
-            .toDouble();
+            .toDouble()
+            .clamp(0.0, 86400.0 * 7);
         final currentHour = DateTime.now().hour;
 
         final targetStaffId = orderAccountId ?? accountId;
@@ -420,6 +482,8 @@ class InvoiceService {
             'invoiceNo': checkoutResponse.invoiceNo,
             'riskLevel': riskLevel,
             'anomalyType': ?detectedTypeStr,
+            'approved_sla_comp_percent':
+                hasApprovedSlaRecovery ? orderSlaComp : 0.0,
             'features': payload,
           });
 

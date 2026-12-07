@@ -1,4 +1,6 @@
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+import 'package:doanquanlyquananai_mobileapp/services/asset_damage_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class DashboardData {
@@ -258,7 +260,7 @@ class DashboardService {
 
       final items = await _fetchAllPages((start, end) {
         var query = _db.from('InvoiceItems').select(
-          'InvoiceItemId, ItemId, ItemName, Quantity, UnitPrice, Invoices!inner(PaidAt, DiningTables!inner(BranchId))',
+          'InvoiceItemId, ItemId, ItemName, Quantity, UnitPrice, Note, Invoices!inner(PaidAt, DiningTables!inner(BranchId))',
         );
         if (fromBound != null) query = query.gte('Invoices.PaidAt', fromBound);
         if (toBound != null) query = query.lte('Invoices.PaidAt', toBound);
@@ -273,7 +275,11 @@ class DashboardService {
       for (var it in items) {
         final id = (it['ItemId'] as num?)?.toInt() ?? 0;
         final name = (it['ItemName'] ?? '').toString();
-        if (name == 'Phụ thu đền bù tài sản') continue;
+        final note = it['Note']?.toString();
+        if (name == AssetDamageService.systemDamageItemName ||
+            AiTracker.isDamageFeeItem(note)) {
+          continue;
+        }
         final qty = (it['Quantity'] as num?)?.toInt() ?? 0;
         final price = (it['UnitPrice'] as num? ?? 0).toDouble();
         final total = price * qty;

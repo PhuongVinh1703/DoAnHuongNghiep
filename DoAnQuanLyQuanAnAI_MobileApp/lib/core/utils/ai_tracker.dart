@@ -8,6 +8,7 @@ class AiTracker {
   static const String itemUrgeTag = '[URGE]';
   static const String itemSlowCompTag = '[SLOW_COMP]';
   static const String itemDamageFeeTag = '[DAMAGE_FEE]';
+  static const String itemKdsOutOfStockTag = '[KDS_OOS]';
 
   DateTime? _orderStartTime;
   DateTime? _confirmTime;
@@ -204,6 +205,12 @@ class AiTracker {
     return note.contains(itemSlowCompTag);
   }
 
+  /// Kiểm tra món bị hủy do Bếp báo hết món / nguyên liệu ([KDS_OOS])
+  static bool isKdsOutOfStockItem(String? note) {
+    if (note == null || note.isEmpty) return false;
+    return note.contains(itemKdsOutOfStockTag);
+  }
+
   /// Kiểm tra dòng OrderItem có phải phụ thu hư hại tài sản không
   static bool isDamageFeeItem(String? note) {
     if (note == null || note.isEmpty) return false;
@@ -266,6 +273,7 @@ class AiTracker {
     bool? isUrged,
     bool? isSlowComp,
     bool? isDamageFee,
+    bool? isKdsOos,
   }) {
     final clean = cleanDisplayNote(currentNote);
     final done = isDone ?? isItemDone(currentNote);
@@ -273,11 +281,13 @@ class AiTracker {
     final urged = done ? false : (isUrged ?? isItemUrged(currentNote));
     final slowComp = isSlowComp ?? isSlowCompItem(currentNote);
     final damageFee = isDamageFee ?? isDamageFeeItem(currentNote);
+    final kdsOos = isKdsOos ?? isKdsOutOfStockItem(currentNote);
 
     final parts = <String>[];
     if (clean.isNotEmpty) parts.add(clean);
     if (damageFee) parts.add(itemDamageFeeTag);
     if (slowComp) parts.add(itemSlowCompTag);
+    if (kdsOos) parts.add(itemKdsOutOfStockTag);
     if (urged) parts.add(itemUrgeTag);
     if (cooking) parts.add(itemCookingTag);
     if (done) parts.add(itemDoneTag);
@@ -325,6 +335,7 @@ class AiTracker {
         .replaceAll(itemUrgeTag, '')
         .replaceAll(itemSlowCompTag, '')
         .replaceAll(itemDamageFeeTag, '')
+        .replaceAll(itemKdsOutOfStockTag, '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }

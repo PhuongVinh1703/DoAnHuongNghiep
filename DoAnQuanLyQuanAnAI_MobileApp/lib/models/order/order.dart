@@ -25,6 +25,18 @@ class OrderModel {
 
   List<int> get mergedTableIds => AiTracker.extractMergedTableIds(note);
 
+  List<OrderItem> get foodItems =>
+      items.where((i) => !i.isDeleted && !i.isDamageFee).toList();
+
+  List<OrderItem> get damageFeeItems =>
+      items.where((i) => !i.isDeleted && i.isDamageFee).toList();
+
+  double get foodSubtotal =>
+      foodItems.fold(0.0, (sum, item) => sum + item.lineTotal);
+
+  double get damageFeeTotal =>
+      damageFeeItems.fold(0.0, (sum, item) => sum + item.lineTotal);
+
   bool get isKitchenReady =>
       (_isKitchenReadyCol == true) || AiTracker.isKitchenReady(note);
 

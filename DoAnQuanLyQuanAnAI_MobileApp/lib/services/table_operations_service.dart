@@ -273,6 +273,32 @@ class TableOperationsService {
     } catch (_) {}
   }
 
+  /// Sinh payload dòng món mới khi tách một phần số lượng sang đơn khác,
+  /// bảo toàn nguyên trạng thái chế biến KDS (`ItemStatus`, timestamps, `IsUrged`, `SplitFromItemId`).
+  static Map<String, dynamic> buildSplitItemPayload(
+    OrderItem item, {
+    required int targetOrderId,
+    required int moveQty,
+  }) {
+    return {
+      'OrderId': targetOrderId,
+      'ItemId': item.itemId,
+      'Quantity': moveQty,
+      'UnitPrice': item.unitPrice,
+      'AddedAt': TimeUtils.toUtcIso(item.addedAt ?? DateTime.now()),
+      'IsDeleted': false,
+      'Note': item.note,
+      'SplitFromItemId': item.orderItemId,
+      'ItemStatus': item.effectiveItemStatus,
+      if (item.cookingStartedAt != null)
+        'CookingStartedAt': TimeUtils.toUtcIso(item.cookingStartedAt!),
+      if (item.readyAt != null) 'ReadyAt': TimeUtils.toUtcIso(item.readyAt!),
+      if (item.servedAt != null) 'ServedAt': TimeUtils.toUtcIso(item.servedAt!),
+      'IsUrged': item.isUrged,
+      'IsDamageFee': item.isDamageFee,
+    };
+  }
+
   /// Gộp bàn: hỗ trợ gộp thêm bàn trống HOẶC gộp 2+ bàn đang có đơn mở vào đơn chính.
   Future<ApiResult<OrderModel>> mergeTables({
     required int primaryOrderId,
@@ -296,6 +322,40 @@ class TableOperationsService {
       final primaryOrder = primaryRes.data!;
       if (primaryOrder.status != 0) {
         return ApiResult.failure('Đơn chính không ở trạng thái đang mở.');
+      }
+      if (AiTracker.extractMergedIntoOrderId(primaryOrder.note) != null) {
+        return ApiResult.failure('Không thể gộp vào đơn phụ đã gộp trước đó.');
+      }
+
+      // Kiểm tra bàn chính và toàn bộ bàn đích hợp lệ (cùng chi nhánh, không Reserved/tạm ẩn)
+      final involvedIds = [primaryTableId, ...targets];
+      final tblRows = await _db
+          .from('DiningTables')
+          .select('TableId, BranchId, Status, IsActive')
+          .inFilter('TableId', involvedIds);
+      final tblMap = <int, Map<String, dynamic>>{
+        for (final r in (tblRows as List))
+          (r['TableId'] as num).toInt(): Map<String, dynamic>.from(r as Map),
+      };
+      final primaryTbl = tblMap[primaryTableId];
+      if (primaryTbl == null || primaryTbl['IsActive'] == false) {
+        return ApiResult.failure('Bàn chính không hợp lệ hoặc đang tạm ẩn.');
+      }
+      for (final secId in targets) {
+        final secTbl = tblMap[secId];
+        if (secTbl == null || secTbl['IsActive'] == false) {
+          return ApiResult.failure('Bàn gộp #$secId không tồn tại hoặc đang tạm ẩn.');
+        }
+        if ((secTbl['Status'] as num?)?.toInt() == 2) {
+          return ApiResult.failure(
+            'Không thể gộp bàn đang ở trạng thái Giữ chỗ (Reserved).',
+          );
+        }
+        if (primaryTbl['BranchId'] != null &&
+            secTbl['BranchId'] != null &&
+            secTbl['BranchId'] != primaryTbl['BranchId']) {
+          return ApiResult.failure('Không thể gộp bàn khác chi nhánh.');
+        }
       }
 
       final mergedIds = <int>{...primaryOrder.mergedTableIds};
@@ -377,15 +437,32 @@ class TableOperationsService {
             // Đóng đơn nguồn và gắn tag [MERGED_INTO:...] để cancelRate không tính nhầm là hủy đơn
             final closedSourceNote =
                 '${secOrder.note ?? ''} [MERGED_INTO:$primaryOrderId]'.trim();
-            await _db
-                .from('Orders')
-                .update({
-                  'Status': 2,
-                  'ClosedAt': TimeUtils.nowUtcIso(),
-                  'Note': closedSourceNote,
-                })
-                .eq('OrderId', secOrder.orderId)
-                .eq('Status', 0);
+            try {
+              await _db
+                  .from('Orders')
+                  .update({
+                    'Status': 2,
+                    'ClosedAt': TimeUtils.nowUtcIso(),
+                    'Note': closedSourceNote,
+                    'MergedIntoOrderId': primaryOrderId,
+                  })
+                  .eq('OrderId', secOrder.orderId)
+                  .eq('Status', 0);
+            } on PostgrestException catch (pe) {
+              if (pe.code == '42703' || pe.code == 'PGRST204') {
+                await _db
+                    .from('Orders')
+                    .update({
+                      'Status': 2,
+                      'ClosedAt': TimeUtils.nowUtcIso(),
+                      'Note': closedSourceNote,
+                    })
+                    .eq('OrderId', secOrder.orderId)
+                    .eq('Status', 0);
+              } else {
+                rethrow;
+              }
+            }
           }
 
           mergedIds.addAll(secOrder.mergedTableIds);
@@ -397,11 +474,18 @@ class TableOperationsService {
           extraCustomerPhone ??= AiTracker.extractCustomerPhone(secOrder.note);
         }
 
-        // Khóa bàn phụ sang Occupied (1) & đưa vào danh sách bàn gộp
+        // Khóa bàn phụ sang Occupied (1), ghi nhận OrderTables & đưa vào danh sách bàn gộp
         await _db
             .from('DiningTables')
             .update({'Status': 1})
             .eq('TableId', secTableId);
+        try {
+          await _db.from('OrderTables').insert({
+            'OrderId': primaryOrderId,
+            'TableId': secTableId,
+            'IsPrimary': false,
+          });
+        } catch (_) {}
         mergedIds.add(secTableId);
       }
 
@@ -423,19 +507,37 @@ class TableOperationsService {
         mergeSplitCount: nextMsCount,
       );
 
+      final isFlaggedOp = nextMsCount >= 3;
       await _logSvc.logAction(
         accountId: accountId,
         actionType: ActionLogType.mergeTables,
         orderId: primaryOrderId,
+        isFlagged: isFlaggedOp,
         details: {
           'action': 'MERGE',
           'primaryOrderId': primaryOrderId,
           'primaryTableId': primaryTableId,
           'secondaryTableIds': targets,
+          'mergeSplitCount': nextMsCount,
           'summary':
               'Gộp ${targets.length} bàn (${targets.join(',')}) vào đơn #$primaryOrderId',
         },
       );
+      if (isFlaggedOp) {
+        try {
+          await _db.from('Alerts').insert({
+            'AccountId': accountId,
+            'OrderId': primaryOrderId,
+            'AlertType': 1,
+            'Severity': 2,
+            'Message':
+                '[Gộp/Tách bàn bất thường] Đơn #$primaryOrderId đã gộp/tách $nextMsCount lần liên tiếp',
+            'AnomalyScore': 0.80,
+            'IsResolved': false,
+            'CreatedAt': TimeUtils.nowUtcIso(),
+          });
+        } catch (_) {}
+      }
 
       return await _orderSvc.getOrderById(primaryOrderId);
     } catch (e) {
@@ -468,6 +570,21 @@ class TableOperationsService {
       final sourceOrder = srcRes.data!;
       if (sourceOrder.status != 0) {
         return ApiResult.failure('Đơn nguồn đã đóng, không thể tách.');
+      }
+
+      // Chặn tách sang bàn đích đang giữ chỗ đặt trước (Reserved = 2) hoặc tạm ẩn
+      final targetTbl = await _db
+          .from('DiningTables')
+          .select('TableId, Status, IsActive')
+          .eq('TableId', targetTableId)
+          .maybeSingle();
+      if (targetTbl == null || targetTbl['IsActive'] == false) {
+        return ApiResult.failure('Bàn đích không tồn tại hoặc đang tạm ẩn.');
+      }
+      if ((targetTbl['Status'] as num?)?.toInt() == 2) {
+        return ApiResult.failure(
+          'Không thể tách đơn sang bàn đang Giữ chỗ đặt trước.',
+        );
       }
 
       // Đảm bảo đơn nguồn còn lại ít nhất 1 phần món sau khi tách
@@ -542,17 +659,37 @@ class TableOperationsService {
                 .from('OrderItems')
                 .update({'Quantity': item.quantity - moveQty})
                 .eq('OrderItemId', item.orderItemId);
-            await _db.from('OrderItems').insert({
-              'OrderId': targetOrderId,
-              'ItemId': item.itemId,
-              'Quantity': moveQty,
-              'UnitPrice': item.unitPrice,
-              'AddedAt': TimeUtils.toUtcIso(item.addedAt ?? DateTime.now()),
-              'IsDeleted': false,
-              'Note': item.note,
-            });
+            final payload = buildSplitItemPayload(
+              item,
+              targetOrderId: targetOrderId,
+              moveQty: moveQty,
+            );
+            try {
+              await _db.from('OrderItems').insert(payload);
+            } on PostgrestException catch (pe) {
+              if (pe.code == '42703' || pe.code == 'PGRST204') {
+                await _db.from('OrderItems').insert({
+                  'OrderId': targetOrderId,
+                  'ItemId': item.itemId,
+                  'Quantity': moveQty,
+                  'UnitPrice': item.unitPrice,
+                  'AddedAt': TimeUtils.toUtcIso(item.addedAt ?? DateTime.now()),
+                  'IsDeleted': false,
+                  'Note': item.note,
+                });
+              } else {
+                rethrow;
+              }
+            }
           }
         }
+        try {
+          await _db
+              .from('OrderTables')
+              .update({'LeftAt': TimeUtils.nowUtcIso()})
+              .eq('OrderId', sourceOrderId)
+              .eq('TableId', targetTableId);
+        } catch (_) {}
       }
 
       // Gỡ targetTableId khỏi danh sách bàn phụ gộp (nếu bàn đích là 1 bàn đang gộp trong đơn nguồn)
@@ -566,20 +703,38 @@ class TableOperationsService {
         mergeSplitCount: nextMsCount,
       );
 
+      final isFlaggedOp = nextMsCount >= 3;
       await _logSvc.logAction(
         accountId: accountId,
         actionType: ActionLogType.splitOrder,
         orderId: sourceOrderId,
+        isFlagged: isFlaggedOp,
         details: {
           'action': 'SPLIT',
           'sourceOrderId': sourceOrderId,
           'targetOrderId': targetOrderId,
           'targetTableId': targetTableId,
           'itemsCount': requestedEntries.length,
+          'mergeSplitCount': nextMsCount,
           'summary':
               'Tách ${requestedEntries.length} dòng món từ đơn #$sourceOrderId sang đơn #$targetOrderId (Bàn #$targetTableId)',
         },
       );
+      if (isFlaggedOp) {
+        try {
+          await _db.from('Alerts').insert({
+            'AccountId': accountId,
+            'OrderId': sourceOrderId,
+            'AlertType': 1,
+            'Severity': 2,
+            'Message':
+                '[Gộp/Tách bàn bất thường] Đơn #$sourceOrderId đã gộp/tách $nextMsCount lần liên tiếp',
+            'AnomalyScore': 0.80,
+            'IsResolved': false,
+            'CreatedAt': TimeUtils.nowUtcIso(),
+          });
+        } catch (_) {}
+      }
 
       return await _orderSvc.getOrderById(targetOrderId);
     } catch (e) {

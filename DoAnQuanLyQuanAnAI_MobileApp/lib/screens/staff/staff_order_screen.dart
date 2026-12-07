@@ -592,50 +592,87 @@ class _OrderCard extends StatelessWidget {
 
             // ─── Items List ──────────────────────────
             ...List.generate(
-              order.items.length > 3 ? 3 : order.items.length,
-              (i) => Padding(
-                padding: const EdgeInsets.only(bottom: 3),
+              order.foodItems.length > 3 ? 3 : order.foodItems.length,
+              (i) {
+                final item = order.foodItems[i];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.circle,
+                        size: 4,
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${item.itemName} x${item.quantity}',
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppColors.onSurfaceVariant,
+                            fontSize: 13,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        _formatCurrency(
+                          item.unitPrice * item.quantity,
+                        ),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            if (order.foodItems.length > 3)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '... và ${order.foodItems.length - 3} món khác',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+            if (order.damageFeeItems.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
                 child: Row(
                   children: [
                     const Icon(
-                      Icons.circle,
-                      size: 4,
-                      color: AppColors.onSurfaceVariant,
+                      Icons.warning_amber_rounded,
+                      size: 14,
+                      color: AppColors.error,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        '${order.items[i].itemName} x${order.items[i].quantity}',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.onSurfaceVariant,
-                          fontSize: 13,
+                        '💥 Phụ thu hư hại (${order.damageFeeItems.length} mục)',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.error,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     Text(
-                      _formatCurrency(
-                        order.items[i].unitPrice * order.items[i].quantity,
-                      ),
+                      _formatCurrency(order.damageFeeTotal),
                       style: const TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.error,
                       ),
                     ),
                   ],
-                ),
-              ),
-            ),
-            if (order.items.length > 3)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  '... và ${order.items.length - 3} món khác',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppColors.onSurfaceVariant,
-                    fontStyle: FontStyle.italic,
-                  ),
                 ),
               ),
 
