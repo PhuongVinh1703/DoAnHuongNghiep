@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
+import 'package:doanquanlyquananai_mobileapp/config/app_config.dart';
+import 'package:doanquanlyquananai_mobileapp/services/invoice_service.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_theme.dart';
+import 'package:doanquanlyquananai_mobileapp/widgets/common/connectivity_banner.dart';
 import 'package:doanquanlyquananai_mobileapp/services/auth_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/locale_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/cart_provider.dart';
@@ -18,19 +23,29 @@ import 'package:doanquanlyquananai_mobileapp/services/customer_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:doanquanlyquananai_mobileapp/services/booking_notification_provider.dart';
 
-// Cấu hình Supabase Cloud Database (Thay thế YOUR_SUPABASE_ANON_KEY bằng anon key của bạn)
-const String supabaseUrl = 'https://usaybsihqbymbemnqzgr.supabase.co';
-const String supabaseAnonKey = 'sb_publishable_oDIUjhTQpjEfr2qLZzDkYQ_Dhc4vYmE';
-
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Bắt lỗi toàn cục (UI & Async Isolate) tránh crash im lặng
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    debugPrint('[FlutterError] ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    debugPrint('[UncaughtError] $error\n$stack');
+    return true;
+  };
+
   await LocalCache.init();
-  
-  // Khởi tạo kết nối trực tiếp đến CSDL Đám mây Supabase
+
+  // Khởi tạo kết nối trực tiếp đến CSDL Đám mây Supabase từ AppConfig
   await Supabase.initialize(
-    url: supabaseUrl,
-    anonKey: supabaseAnonKey,
+    url: AppConfig.supabaseUrl,
+    anonKey: AppConfig.supabaseAnonKey,
   );
+
+  // Đánh thức AI Microservice ngay từ lúc mở ứng dụng (fire-and-forget)
+  unawaited(InvoiceService.warmUpAiServer());
   
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   runApp(const SmartRestaurantApp());
@@ -62,6 +77,11 @@ class SmartRestaurantApp extends StatelessWidget {
               home: const SplashScreen(),
               routes: {
                 '/login': (context) => const LoginScreen(),
+              },
+              builder: (context, child) {
+                return ConnectivityBanner(
+                  child: child ?? const SizedBox.shrink(),
+                );
               },
               debugShowCheckedModeBanner: false,
               locale: localeService.locale,

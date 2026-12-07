@@ -79,7 +79,9 @@ class _StaffManagementScreenState extends State<StaffManagementScreen> {
       _isOwner = (user?.role == 0);
 
       final db = Supabase.instance.client;
-      var query = db.from('Accounts').select('*, Branches(Name)');
+      var query = db.from('Accounts').select(
+        'AccountId, Username, Role, FullName, Phone, Email, Avatar, Gender, BranchId, IsActive, JoinDate, CreatedAt, Branches(Name)',
+      );
       if (_roleFilter != null) {
         query = query.eq('Role', _roleFilter!);
       } else {

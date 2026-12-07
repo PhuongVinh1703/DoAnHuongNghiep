@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/customer/customer.dart';
 import 'package:doanquanlyquananai_mobileapp/models/customer/voucher.dart';
 import 'package:doanquanlyquananai_mobileapp/models/customer/point_transaction.dart';
@@ -44,7 +45,7 @@ class CustomerService {
           .select('*, PointRewards(*)')
           .eq('CustomerId', id)
           .eq('IsUsed', false)
-          .gt('ExpiresAt', DateTime.now().toIso8601String());
+          .gt('ExpiresAt', TimeUtils.nowUtcIso());
 
       return ApiResult.success({
         'customer': Customer.fromJson(customerData),
@@ -139,7 +140,7 @@ class CustomerService {
         'LoyaltyPoints': 0,
         'Tier': 0,
         'IsActive': true,
-        'CreatedAt': DateTime.now().toIso8601String(),
+        'CreatedAt': TimeUtils.nowUtcIso(),
       }).select().single();
       return ApiResult.success(Customer.fromJson(res));
     } catch (e) {
@@ -287,8 +288,8 @@ class CustomerService {
               'DiscountPercent': (reward['DiscountPercent'] as num).toDouble(),
               'MinOrderAmount': (reward['MinOrderAmount'] as num).toDouble(),
               'PointSpent': cost,
-              'IssuedAt': DateTime.now().toUtc().toIso8601String(),
-              'ExpiresAt': expiresAt.toIso8601String(),
+              'IssuedAt': TimeUtils.nowUtcIso(),
+              'ExpiresAt': TimeUtils.toUtcIso(expiresAt),
               'IsUsed': false,
             })
             .select()
@@ -530,9 +531,7 @@ class CustomerService {
 
       final expiresRaw = res['ExpiresAt']?.toString();
       if (expiresRaw != null && expiresRaw.isNotEmpty) {
-        final hasTz = expiresRaw.endsWith('Z') ||
-            RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(expiresRaw);
-        final expiresAt = DateTime.tryParse(hasTz ? expiresRaw : '${expiresRaw}Z');
+        final expiresAt = TimeUtils.tryParseServerToLocal(expiresRaw);
         if (expiresAt != null && expiresAt.toUtc().isBefore(DateTime.now().toUtc())) {
           return ApiResult.failure('Mã Voucher đã hết hạn.');
         }

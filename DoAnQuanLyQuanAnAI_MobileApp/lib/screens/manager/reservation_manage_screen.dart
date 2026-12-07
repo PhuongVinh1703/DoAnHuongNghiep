@@ -212,7 +212,7 @@ class _ReservationManageScreenState extends State<ReservationManageScreen>
       final db = Supabase.instance.client;
       final resStaff = await db
           .from('Accounts')
-          .select()
+          .select('AccountId, FullName, Username, Role, BranchId')
           .eq('Role', AppConstants.roleStaff)
           .eq('BranchId', r.branchId)
           .eq('IsActive', true);

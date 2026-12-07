@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:doanquanlyquananai_mobileapp/config/app_config.dart';
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/invoice/invoice.dart';
 import 'package:doanquanlyquananai_mobileapp/models/invoice/checkout_response.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -9,15 +11,38 @@ import 'package:dio/dio.dart';
 
 class InvoiceService {
   final _db = Supabase.instance.client;
+  static bool _warmedUp = false;
+
   final _dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 4),
-      receiveTimeout: const Duration(seconds: 4),
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 10),
+      headers: AppConfig.aiApiKey.isNotEmpty
+          ? {'X-API-Key': AppConfig.aiApiKey}
+          : null,
     ),
   );
 
-  String get _aiBaseUrl {
-    return 'https://module-ai-myproject.onrender.com';
+  String get _aiBaseUrl => AppConfig.aiBaseUrl;
+
+  /// Đánh thức AI Microservice (Render cold-start) ngay khi mở ứng dụng.
+  static Future<void> warmUpAiServer() async {
+    if (_warmedUp) return;
+    _warmedUp = true;
+    try {
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 10),
+          headers: AppConfig.aiApiKey.isNotEmpty
+              ? {'X-API-Key': AppConfig.aiApiKey}
+              : null,
+        ),
+      );
+      await dio.get('${AppConfig.aiBaseUrl}/health');
+    } catch (_) {
+      // Không chặn khởi động ứng dụng nếu AI đang ngủ hoặc mất mạng
+    }
   }
 
   /// Lấy lịch sử hóa đơn của một khách hàng
@@ -120,9 +145,7 @@ class InvoiceService {
         if (orderInfo != null) {
           orderNote = orderInfo['Note']?.toString();
           orderAccountId = orderInfo['AccountId'] as int?;
-          openedAt = DateTime.parse(
-            orderInfo['OpenedAt'] ?? DateTime.now().toIso8601String(),
-          );
+          openedAt = TimeUtils.parseServerToLocal(orderInfo['OpenedAt']);
           final items = orderInfo['OrderItems'] as List? ?? [];
           numItemsOrdered = items
               .where((item) => item['IsDeleted'] != true)
@@ -417,7 +440,7 @@ class InvoiceService {
             'Detail': detailJson,
             'AnomalyScore': anomalyScore,
             'IsResolved': false,
-            'CreatedAt': DateTime.now().toIso8601String(),
+            'CreatedAt': TimeUtils.nowUtcIso(),
           });
 
           checkoutResponse = CheckoutResponse(

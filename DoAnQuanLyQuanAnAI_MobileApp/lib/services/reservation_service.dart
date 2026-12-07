@@ -1,4 +1,5 @@
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/reservation/reservation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -90,7 +91,7 @@ class ReservationService {
             'LoyaltyPoints': 0,
             'Tier': 0,
             'IsActive': true,
-            'CreatedAt': DateTime.now().toIso8601String(),
+            'CreatedAt': TimeUtils.nowUtcIso(),
           }).select('CustomerId').single();
           finalCustomerId = newCust['CustomerId'] as int;
         }
@@ -125,7 +126,7 @@ class ReservationService {
         'GuestCount': guestCount,
         'Note': note,
         'Status': 0, // Pending
-        'CreatedAt': DateTime.now().toIso8601String(),
+        'CreatedAt': TimeUtils.nowUtcIso(),
       }).select('ReservationId').single();
 
       final newId = resInsert['ReservationId'] as int;
@@ -146,7 +147,7 @@ class ReservationService {
     try {
       final data = <String, dynamic>{
         'Status': status,
-        'RespondedAt': DateTime.now().toIso8601String(),
+        'RespondedAt': TimeUtils.nowUtcIso(),
       };
       if (managerNote != null) {
         data['ManagerNote'] = managerNote;
@@ -181,7 +182,7 @@ class ReservationService {
 
       await _db.from('Reservations').update({
         'Status': 3, // Cancelled
-        'RespondedAt': DateTime.now().toIso8601String(),
+        'RespondedAt': TimeUtils.nowUtcIso(),
       }).eq('ReservationId', id);
       return ApiResult.success(null);
     } catch (e) {

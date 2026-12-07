@@ -130,10 +130,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> with SingleTicker
       try {
         final db = Supabase.instance.client;
         
-        // Fetch myself to get phone/email
+        // Fetch myself using explicit safe columns (never PasswordHash)
         final myAcc = await db
             .from('Accounts')
-            .select()
+            .select('AccountId, FullName, Phone, Email, Avatar, BranchId')
             .eq('AccountId', user.accountId)
             .single();
             

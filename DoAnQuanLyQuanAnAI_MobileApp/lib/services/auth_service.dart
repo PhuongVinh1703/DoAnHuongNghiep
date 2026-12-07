@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:doanquanlyquananai_mobileapp/config/app_config.dart';
 import 'package:doanquanlyquananai_mobileapp/config/constants.dart';
 import 'package:doanquanlyquananai_mobileapp/models/auth/login_response.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -59,6 +60,52 @@ class AuthService extends ChangeNotifier {
     }
   }
 
+  bool _isMissingRpcError(PostgrestException pe) {
+    final msg = pe.message.toLowerCase();
+    return pe.code == 'PGRST202' ||
+        pe.code == '42883' ||
+        pe.code == '404' ||
+        msg.contains('could not find the function') ||
+        msg.contains('does not exist');
+  }
+
+  Future<bool> _checkUsernameExists(String username) async {
+    try {
+      final res = await _db.rpc(
+        'check_username_exists',
+        params: {'p_username': username},
+      );
+      if (res is bool) return res;
+    } on PostgrestException catch (pe) {
+      if (!_isMissingRpcError(pe)) rethrow;
+    }
+    final exist = await _db
+        .from('Accounts')
+        .select('AccountId')
+        .eq('Username', username)
+        .maybeSingle();
+    return exist != null;
+  }
+
+  Future<bool> _checkActiveEmailExists(String email) async {
+    try {
+      final res = await _db.rpc(
+        'check_active_email_exists',
+        params: {'p_email': email},
+      );
+      if (res is bool) return res;
+    } on PostgrestException catch (pe) {
+      if (!_isMissingRpcError(pe)) rethrow;
+    }
+    final acc = await _db
+        .from('Accounts')
+        .select('AccountId')
+        .ilike('Email', email)
+        .eq('IsActive', true)
+        .maybeSingle();
+    return acc != null;
+  }
+
   Future<bool> login(String username, String password) async {
     final cleanUsername = username.trim();
     if (cleanUsername.isEmpty || password.isEmpty) {
@@ -74,7 +121,7 @@ class AuthService extends ChangeNotifier {
     try {
       Map<String, dynamic>? verifiedAccount;
 
-      // 1. Ưu tiên gọi RPC xác thực phía server (không kéo PasswordHash về client nếu server đã có RPC login_account)
+      // 1. Ưu tiên gọi RPC xác thực phía server (tuyệt đối không kéo PasswordHash về client)
       try {
         final rpcRes = await _db.rpc(
           'login_account',
@@ -86,14 +133,25 @@ class AuthService extends ChangeNotifier {
           verifiedAccount = Map<String, dynamic>.from(rpcRes.first as Map);
         }
       } on PostgrestException catch (pe) {
-        // Nếu DB chưa triển khai RPC login_account (PGRST202), chuyển sang fallback tương thích ngược
-        if (pe.code != 'PGRST202' &&
-            !pe.message.toLowerCase().contains('could not find the function')) {
-          rethrow;
+        if (!_isMissingRpcError(pe)) {
+          _errorMessage = pe.message;
+          _isLoading = false;
+          notifyListeners();
+          return false;
         }
+        if (AppConfig.strictServerAuth) {
+          _errorMessage =
+              'Hệ thống yêu cầu kích hoạt RPC login_account trên máy chủ.';
+          _isLoading = false;
+          notifyListeners();
+          return false;
+        }
+        debugPrint(
+          '⚠️ RPC login_account chưa có trên server, dùng fallback debug.',
+        );
       }
 
-      // 2. Fallback tương thích ngược qua RPC verify_password
+      // 2. Fallback chỉ dùng ở môi trường Debug khi DB chưa apply migration login_account
       if (verifiedAccount == null) {
         final rows = await _db
             .from('Accounts')
@@ -130,7 +188,7 @@ class AuthService extends ChangeNotifier {
           ..remove('PasswordHash');
       }
 
-      // 3. Nếu tài khoản có Email đã đăng ký trên Supabase Auth, đồng bộ phiên JWT thực tế (nếu khả dụng)
+      // 3. Nếu tài khoản có Email đã đăng ký trên Supabase Auth, đồng bộ phiên JWT & liên kết AuthUserId
       String sessionToken = 'supabase-session-${verifiedAccount['AccountId']}';
       final accountEmail = verifiedAccount['Email']?.toString().trim();
       if (accountEmail != null && _emailRegex.hasMatch(accountEmail)) {
@@ -141,6 +199,12 @@ class AuthService extends ChangeNotifier {
           );
           if (authRes.session?.accessToken != null) {
             sessionToken = authRes.session!.accessToken;
+            try {
+              await _db.rpc(
+                'link_account_auth_user',
+                params: {'p_account_id': verifiedAccount['AccountId']},
+              );
+            } catch (_) {}
           }
         } catch (_) {
           // Tài khoản nội bộ tạo trực tiếp trong bảng Accounts có thể chưa có bản ghi auth.users
@@ -214,13 +278,29 @@ class AuthService extends ChangeNotifier {
       return false;
     }
 
-    // Đối chiếu trực tiếp với bảng Accounts trên server để kiểm tra IsActive và đồng bộ quyền mới nhất
+    // Đối chiếu với server qua RPC get_account_session_status (fallback bảng Accounts không đọc PasswordHash)
     try {
-      final row = await _db
-          .from('Accounts')
-          .select('AccountId, Username, FullName, Role, BranchId, Avatar, IsActive')
-          .eq('AccountId', parsedAccountId)
-          .maybeSingle();
+      Map<String, dynamic>? row;
+      try {
+        final rpcRow = await _db.rpc(
+          'get_account_session_status',
+          params: {'p_account_id': parsedAccountId},
+        );
+        if (rpcRow is Map<String, dynamic>) {
+          row = rpcRow;
+        } else if (rpcRow is List && rpcRow.isNotEmpty) {
+          row = Map<String, dynamic>.from(rpcRow.first as Map);
+        }
+      } on PostgrestException catch (pe) {
+        if (!_isMissingRpcError(pe)) rethrow;
+        row = await _db
+            .from('Accounts')
+            .select(
+              'AccountId, Username, FullName, Role, BranchId, Avatar, IsActive',
+            )
+            .eq('AccountId', parsedAccountId)
+            .maybeSingle();
+      }
 
       if (row == null || row['IsActive'] != true) {
         await logout();
@@ -343,14 +423,9 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // 1. Kiểm tra xem username đã tồn tại chưa
-      final existUsername = await _db
-          .from('Accounts')
-          .select('AccountId')
-          .eq('Username', cleanUsername)
-          .maybeSingle();
-
-      if (existUsername != null) {
+      // 1. Kiểm tra xem username đã tồn tại chưa (ưu tiên RPC)
+      final exists = await _checkUsernameExists(cleanUsername);
+      if (exists) {
         _errorMessage = 'Tên đăng nhập đã tồn tại.';
         _isLoading = false;
         notifyListeners();
@@ -411,13 +486,8 @@ class AuthService extends ChangeNotifier {
     try {
       if (forPasswordReset) {
         // Kiểm tra email có tồn tại và đang hoạt động trong hệ thống trước khi gửi OTP khôi phục
-        final acc = await _db
-            .from('Accounts')
-            .select('AccountId')
-            .ilike('Email', cleanEmail)
-            .eq('IsActive', true)
-            .maybeSingle();
-        if (acc == null) {
+        final exists = await _checkActiveEmailExists(cleanEmail);
+        if (!exists) {
           _errorMessage = 'Không tìm thấy tài khoản hoạt động gắn với Email này.';
           _isLoading = false;
           notifyListeners();
@@ -471,13 +541,8 @@ class AuthService extends ChangeNotifier {
 
     try {
       // 1. Đảm bảo email thuộc tài khoản hợp lệ
-      final acc = await _db
-          .from('Accounts')
-          .select('AccountId')
-          .ilike('Email', cleanEmail)
-          .eq('IsActive', true)
-          .maybeSingle();
-      if (acc == null) {
+      final exists = await _checkActiveEmailExists(cleanEmail);
+      if (!exists) {
         _errorMessage = 'Không tìm thấy tài khoản hoạt động gắn với Email này.';
         _isLoading = false;
         notifyListeners();

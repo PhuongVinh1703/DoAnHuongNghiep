@@ -1,4 +1,5 @@
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/discount/discount_campaign.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -59,7 +60,7 @@ class DiscountService {
         'EndDate': data['endDate'],
         'BranchId': data['branchId'],
         'IsActive': data['isActive'] ?? true,
-        'CreatedAt': DateTime.now().toIso8601String(),
+        'CreatedAt': TimeUtils.nowUtcIso(),
         'MinOrderValue': data['minOrderValue'] ?? 0,
         'MaxDiscountAmount': data['maxDiscountAmount'],
         'UsageLimit': data['usageLimit'],

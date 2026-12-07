@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:doanquanlyquananai_mobileapp/core/constants/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/money_formatter.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/receipt_formatter.dart';
 import 'package:doanquanlyquananai_mobileapp/models/customer/customer.dart';
 import 'package:doanquanlyquananai_mobileapp/models/invoice/checkout_response.dart';
+import 'package:doanquanlyquananai_mobileapp/services/invoice_service.dart';
 import 'package:doanquanlyquananai_mobileapp/widgets/alert/ai_alert_badge.dart';
 import 'package:doanquanlyquananai_mobileapp/widgets/common/app_button.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-class InvoiceSuccessScreen extends StatelessWidget {
+class InvoiceSuccessScreen extends StatefulWidget {
   final CheckoutResponse response;
   final Customer? customer;
 
@@ -18,7 +21,92 @@ class InvoiceSuccessScreen extends StatelessWidget {
   });
 
   @override
+  State<InvoiceSuccessScreen> createState() => _InvoiceSuccessScreenState();
+}
+
+class _InvoiceSuccessScreenState extends State<InvoiceSuccessScreen> {
+  bool _loadingReceipt = false;
+
+  Future<void> _showThermalReceiptDialog() async {
+    if (_loadingReceipt) return;
+    setState(() => _loadingReceipt = true);
+
+    String receiptText = ReceiptFormatter.fromCheckoutResponse(
+      widget.response,
+      customerName: widget.customer?.fullName,
+    );
+
+    if (widget.response.invoiceId > 0) {
+      try {
+        final res = await InvoiceService().getById(widget.response.invoiceId);
+        if (res.isSuccess && res.data != null) {
+          receiptText = ReceiptFormatter.fromInvoice(
+            res.data!,
+            earnedPointsOverride: widget.response.earnedPoints,
+          );
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    setState(() => _loadingReceipt = false);
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text(
+          'Hóa đơn in nhiệt (58mm)',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        content: SingleChildScrollView(
+          child: Container(
+            width: double.maxFinite,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: SelectableText(
+              receiptText,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                height: 1.35,
+                color: Colors.black87,
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Đóng'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: receiptText));
+              if (!dialogCtx.mounted) return;
+              Navigator.pop(dialogCtx);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Đã sao chép hóa đơn in vào khay nhớ tạm!'),
+                ),
+              );
+            },
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: const Text('Sao chép'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final response = widget.response;
+    final customer = widget.customer;
     final hasAlert = response.aiAlert != null && response.aiAlert!.isAnomaly;
 
     return Scaffold(
@@ -88,7 +176,7 @@ class InvoiceSuccessScreen extends StatelessWidget {
                     if (customer != null) ...[
                       _receiptRow(
                         label: 'Khách hàng',
-                        value: customer!.fullName,
+                        value: customer.fullName,
                       ),
                       _receiptRow(
                         label: 'Điểm tích lũy',
@@ -144,6 +232,14 @@ class InvoiceSuccessScreen extends StatelessWidget {
               ],
 
               const SizedBox(height: 8),
+              AppButtonWide(
+                label: 'Xem & Sao chép hóa đơn in',
+                icon: Icons.print_rounded,
+                isOutlined: true,
+                isLoading: _loadingReceipt,
+                onPressed: _showThermalReceiptDialog,
+              ),
+              const SizedBox(height: 12),
               AppButtonWide(
                 label: 'Về Danh Sách Bàn',
                 onPressed: () {

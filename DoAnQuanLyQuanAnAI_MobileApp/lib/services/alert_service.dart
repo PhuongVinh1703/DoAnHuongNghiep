@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'package:doanquanlyquananai_mobileapp/config/app_config.dart';
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
 import 'package:doanquanlyquananai_mobileapp/core/storage/secure_storage.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/alert/alert.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:dio/dio.dart';
@@ -17,14 +19,17 @@ class AlertService {
     'AddRemoveAnomaly',
   };
 
-  final _dio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 6),
-    receiveTimeout: const Duration(seconds: 6),
-  ));
+  final _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 12),
+      headers: AppConfig.aiApiKey.isNotEmpty
+          ? {'X-API-Key': AppConfig.aiApiKey}
+          : null,
+    ),
+  );
 
-  String get _aiBaseUrl {
-    return 'https://module-ai-myproject.onrender.com';
-  }
+  String get _aiBaseUrl => AppConfig.aiBaseUrl;
 
   static String mapAlertTypeToClassName(
     int alertType, {
@@ -136,7 +141,7 @@ class AlertService {
       final updateData = <String, dynamic>{
         'IsResolved': true,
         'ResolvedNote': note,
-        'ResolvedAt': DateTime.now().toIso8601String(),
+        'ResolvedAt': TimeUtils.nowUtcIso(),
       };
       if (resolvedBy != null) {
         updateData['ResolvedBy'] = resolvedBy;
@@ -178,14 +183,7 @@ class AlertService {
       }
 
       final alertType = (alertRes['AlertType'] as num? ?? 1).toInt();
-      final rawCreated = (alertRes['CreatedAt'] ?? '').toString().trim();
-      final hasTz = rawCreated.endsWith('Z') ||
-          RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(rawCreated);
-      final createdAt = (DateTime.tryParse(
-                rawCreated.isEmpty ? '' : (hasTz ? rawCreated : '${rawCreated}Z'),
-              ) ??
-              DateTime.now())
-          .toLocal();
+      final createdAt = TimeUtils.parseServerToLocal(alertRes['CreatedAt']);
 
       // Khởi tạo 9 features mặc định khớp với FEATURES trong predict_api.py
       Map<String, dynamic> features = {
@@ -248,7 +246,7 @@ class AlertService {
         final updateData = <String, dynamic>{
           'IsResolved': true,
           'ResolvedNote': _composeFeedbackResolvedNote(note, isFalsePositive),
-          'ResolvedAt': DateTime.now().toIso8601String(),
+          'ResolvedAt': TimeUtils.nowUtcIso(),
         };
         if (resolvedBy != null) {
           updateData['ResolvedBy'] = resolvedBy;

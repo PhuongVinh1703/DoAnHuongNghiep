@@ -1,4 +1,5 @@
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 
 class OrderItem {
   final int orderItemId;
@@ -13,6 +14,8 @@ class OrderItem {
   final bool isDeleted;
   final DateTime? addedAt;
   final int? categoryId;
+  final bool? _isUrgedCol;
+  final bool? _isDamageFeeCol;
 
   OrderItem({
     required this.orderItemId,
@@ -27,10 +30,14 @@ class OrderItem {
     this.isDeleted = false,
     this.addedAt,
     this.categoryId,
-  });
+    bool? isUrged,
+    bool? isDamageFee,
+  })  : _isUrgedCol = isUrged,
+        _isDamageFeeCol = isDamageFee;
 
-  bool get isDamageFee => AiTracker.isDamageFeeItem(note);
-  bool get isUrged => AiTracker.isItemUrged(note);
+  bool get isDamageFee =>
+      (_isDamageFeeCol == true) || AiTracker.isDamageFeeItem(note);
+  bool get isUrged => (_isUrgedCol == true) || AiTracker.isItemUrged(note);
   bool get isCooking => AiTracker.isItemCooking(note);
   bool get isDone => AiTracker.isItemDone(note);
 
@@ -44,6 +51,8 @@ class OrderItem {
         json['CategoryId'] ??
         menuMap?['CategoryId'] ??
         menuMap?['categoryId'];
+    final rawIsUrged = json['isUrged'] ?? json['IsUrged'];
+    final rawIsDamageFee = json['isDamageFee'] ?? json['IsDamageFee'];
     return OrderItem(
       orderItemId: json['orderItemId'] ?? json['OrderItemId'] ?? 0,
       itemId: json['itemId'] ?? json['ItemId'] ?? 0,
@@ -63,8 +72,10 @@ class OrderItem {
           (json['lineTotal'] ?? json['LineTotal'] ?? uPrice * qty).toDouble(),
       note: json['note'] ?? json['Note'],
       isDeleted: json['isDeleted'] ?? json['IsDeleted'] ?? false,
-      addedAt: rawAddedAt != null ? DateTime.tryParse(rawAddedAt) : null,
+      addedAt: TimeUtils.tryParseServerToLocal(rawAddedAt),
       categoryId: (rawCategory as num?)?.toInt(),
+      isUrged: rawIsUrged is bool ? rawIsUrged : null,
+      isDamageFee: rawIsDamageFee is bool ? rawIsDamageFee : null,
     );
   }
 

@@ -9,6 +9,7 @@ import 'package:doanquanlyquananai_mobileapp/services/reservation_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/slow_dish_service.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/error_handler.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TableLiveSummary {
@@ -292,10 +293,7 @@ class TableProvider extends ChangeNotifier {
             if (primaryId == null || orderId == null) continue;
 
             final note = row['Note']?.toString();
-            final openedAt = DateTime.tryParse(
-                  (row['OpenedAt'] ?? '').toString(),
-                ) ??
-                DateTime.now();
+            final openedAt = TimeUtils.parseServerToLocal(row['OpenedAt']);
 
             final rawItems = (row['OrderItems'] as List? ?? [])
                 .where((i) => i is Map && i['IsDeleted'] != true)

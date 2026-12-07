@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:doanquanlyquananai_mobileapp/config/app_config.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/money_formatter.dart';
 
@@ -36,11 +37,10 @@ class QrPaymentDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Generate VietQR url matching the booking section
-    final qrUrl = 'https://img.vietqr.io/image/vietinbank-108876927706-compact.png'
-        '?amount=${amount.toInt()}'
-        '&addInfo=${Uri.encodeComponent('RR BILL $orderId')}'
-        '&accountName=TRAN%20PHUONG%20VINH';
+    final qrUrl = AppConfig.buildVietQrUrl(
+      amount: amount,
+      addInfo: 'RR BILL $orderId',
+    );
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -124,13 +124,13 @@ class QrPaymentDialog extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    _detailRow('Chủ tài khoản', 'TRAN PHUONG VINH', isBold: true),
+                    _detailRow('Chủ tài khoản', AppConfig.vietQrAccountName, isBold: true),
                     const Divider(height: 12),
-                    _detailRow('Số tài khoản', '108876927706'),
+                    _detailRow('Số tài khoản', AppConfig.vietQrAccountNo),
                     const Divider(height: 12),
-                    _detailRow('Ngân hàng', 'VietinBank'),
+                    _detailRow('Ngân hàng', AppConfig.vietQrBankName),
                     const Divider(height: 12),
-                    _detailRow('Chi nhánh', 'CN BA RIA - VUNG TAU - PGD XUYEN MOC'),
+                    _detailRow('Chi nhánh', AppConfig.vietQrBranchName),
                     const Divider(height: 12),
                     _detailRow('Nội dung chuyển khoản', 'RR BILL $orderId', isBold: true),
                   ],

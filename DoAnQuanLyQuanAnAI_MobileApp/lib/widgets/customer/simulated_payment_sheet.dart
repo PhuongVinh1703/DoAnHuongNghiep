@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:doanquanlyquananai_mobileapp/config/app_config.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_colors.dart';
 import 'package:doanquanlyquananai_mobileapp/theme/app_theme.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/money_formatter.dart';
@@ -11,6 +12,7 @@ class SimulatedPaymentSheet extends StatefulWidget {
   final String addInfo;
   final VoidCallback onSuccess;
   final VoidCallback onCancel;
+  final bool? isSandboxOverride;
 
   const SimulatedPaymentSheet({
     super.key,
@@ -19,6 +21,7 @@ class SimulatedPaymentSheet extends StatefulWidget {
     required this.addInfo,
     required this.onSuccess,
     required this.onCancel,
+    this.isSandboxOverride,
   });
 
   static void show(
@@ -52,16 +55,24 @@ class _SimulatedPaymentSheetState extends State<SimulatedPaymentSheet> {
   String _pin = '';
   bool _faceIdScanned = false;
 
+  bool get _isSandbox =>
+      widget.isSandboxOverride ?? AppConfig.isPaymentSandbox;
+
+  bool get _isUnsupportedProdWallet =>
+      !_isSandbox && widget.paymentMethod != 'VietQR';
+
   @override
   void initState() {
     super.initState();
     if (widget.paymentMethod == 'VietQR') {
       _step = 0; // Show QR immediately
+    } else if (_isUnsupportedProdWallet) {
+      _step = 1; // Production wallet gate
     } else if (widget.paymentMethod == 'Apple Pay') {
-      _step = 1; // Show FaceID scanning
+      _step = 1; // Show FaceID scanning in Sandbox
       _simulateFaceId();
     } else {
-      _step = 1; // Passcode input for MoMo/ZaloPay
+      _step = 1; // Passcode input for MoMo/ZaloPay in Sandbox
     }
   }
 
@@ -132,9 +143,13 @@ class _SimulatedPaymentSheetState extends State<SimulatedPaymentSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                widget.paymentMethod == 'VietQR' ? 'Thanh toán VietQR' : 'Cổng thanh toán điện tử',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              Flexible(
+                child: Text(
+                  widget.paymentMethod == 'VietQR'
+                      ? 'Thanh toán VietQR'
+                      : 'Cổng thanh toán điện tử',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                ),
               ),
               IconButton(
                 icon: const Icon(Icons.close_rounded),
@@ -145,25 +160,91 @@ class _SimulatedPaymentSheetState extends State<SimulatedPaymentSheet> {
               ),
             ],
           ),
+          if (_isSandbox)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: const Text(
+                'MÔI TRƯỜNG THỬ NGHIỆM (SANDBOX)',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF92400E),
+                ),
+              ),
+            ),
           const Divider(),
           const SizedBox(height: 12),
 
           // Steps
-          if (_step == 0 && widget.paymentMethod == 'VietQR') _buildVietQrContent(),
-          if (_step == 1 && widget.paymentMethod == 'Apple Pay') _buildApplePayContent(),
-          if (_step == 1 && (widget.paymentMethod == 'MoMo' || widget.paymentMethod == 'ZaloPay')) _buildPinInputContent(),
+          if (_step == 0 && widget.paymentMethod == 'VietQR')
+            _buildVietQrContent(),
+          if (_step == 1 && _isUnsupportedProdWallet)
+            _buildUnsupportedProdWalletContent(),
+          if (_step == 1 &&
+              !_isUnsupportedProdWallet &&
+              widget.paymentMethod == 'Apple Pay')
+            _buildApplePayContent(),
+          if (_step == 1 &&
+              !_isUnsupportedProdWallet &&
+              (widget.paymentMethod == 'MoMo' ||
+                  widget.paymentMethod == 'ZaloPay'))
+            _buildPinInputContent(),
           if (_step == 2) _buildSuccessContent(),
         ],
       ),
     );
   }
 
+  Widget _buildUnsupportedProdWalletContent() {
+    return Column(
+      children: [
+        const SizedBox(height: 12),
+        const Icon(
+          Icons.account_balance_wallet_outlined,
+          size: 48,
+          color: AppColors.primary,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Cổng ${widget.paymentMethod} chưa kích hoạt SDK thương mại',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Ở chế độ vận hành thực tế, ứng dụng không cho phép giả lập giao dịch ví điện tử. Vui lòng quay lại và chọn chuyển khoản VietQR.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: () {
+              Navigator.pop(context);
+              widget.onCancel();
+            },
+            child: const Text('Chuyển sang phương thức VietQR'),
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
   Widget _buildVietQrContent() {
-    // Generate VietQR url
-    final qrUrl = 'https://img.vietqr.io/image/vietinbank-108876927706-compact.png'
-        '?amount=${widget.amount.toInt()}'
-        '&addInfo=${Uri.encodeComponent(widget.addInfo)}'
-        '&accountName=TRAN%20PHUONG%20VINH';
+    final qrUrl = AppConfig.buildVietQrUrl(
+      amount: widget.amount,
+      addInfo: widget.addInfo,
+    );
 
     return Column(
       children: [
@@ -222,13 +303,13 @@ class _SimulatedPaymentSheetState extends State<SimulatedPaymentSheet> {
           ),
           child: Column(
             children: [
-              _buildDetailRow('Chủ tài khoản', 'TRAN PHUONG VINH', isBold: true),
+              _buildDetailRow('Chủ tài khoản', AppConfig.vietQrAccountName, isBold: true),
               const Divider(height: 16),
-              _buildDetailRow('Số tài khoản', '108876927706', isCopyable: true),
+              _buildDetailRow('Số tài khoản', AppConfig.vietQrAccountNo, isCopyable: true),
               const Divider(height: 16),
-              _buildDetailRow('Ngân hàng', 'VietinBank'),
+              _buildDetailRow('Ngân hàng', AppConfig.vietQrBankName),
               const Divider(height: 16),
-              _buildDetailRow('Chi nhánh', 'CN BA RIA - VUNG TAU - PGD XUYEN MOC'),
+              _buildDetailRow('Chi nhánh', AppConfig.vietQrBranchName),
               const Divider(height: 16),
               _buildDetailRow('Số tiền', MoneyFormatter.format(widget.amount), color: AppColors.primary, isBold: true),
               const Divider(height: 16),

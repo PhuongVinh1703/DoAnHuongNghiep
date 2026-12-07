@@ -1,5 +1,6 @@
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
 import 'package:doanquanlyquananai_mobileapp/models/order/order_item.dart';
 import 'package:doanquanlyquananai_mobileapp/services/action_log_service.dart';
@@ -113,7 +114,7 @@ class TableOperationsService {
               .from('Orders')
               .update({
                 'Status': 2,
-                'ClosedAt': DateTime.now().toIso8601String(),
+                'ClosedAt': TimeUtils.nowUtcIso(),
               })
               .eq('OrderId', blockingOrder.orderId)
               .eq('Status', 0);
@@ -194,7 +195,7 @@ class TableOperationsService {
               .from('Orders')
               .update({
                 'Status': 2,
-                'ClosedAt': DateTime.now().toIso8601String(),
+                'ClosedAt': TimeUtils.nowUtcIso(),
               })
               .eq('OrderId', row['OrderId'])
               .eq('Status', 0);
@@ -380,7 +381,7 @@ class TableOperationsService {
                 .from('Orders')
                 .update({
                   'Status': 2,
-                  'ClosedAt': DateTime.now().toUtc().toIso8601String(),
+                  'ClosedAt': TimeUtils.nowUtcIso(),
                   'Note': closedSourceNote,
                 })
                 .eq('OrderId', secOrder.orderId)
@@ -407,7 +408,7 @@ class TableOperationsService {
       if (earliestOpenedAt.isBefore(primaryOrder.openedAt)) {
         await _db
             .from('Orders')
-            .update({'OpenedAt': earliestOpenedAt.toUtc().toIso8601String()})
+            .update({'OpenedAt': TimeUtils.toUtcIso(earliestOpenedAt)})
             .eq('OrderId', primaryOrderId);
       }
 
@@ -546,7 +547,7 @@ class TableOperationsService {
               'ItemId': item.itemId,
               'Quantity': moveQty,
               'UnitPrice': item.unitPrice,
-              'AddedAt': (item.addedAt ?? DateTime.now()).toIso8601String(),
+              'AddedAt': TimeUtils.toUtcIso(item.addedAt ?? DateTime.now()),
               'IsDeleted': false,
               'Note': item.note,
             });

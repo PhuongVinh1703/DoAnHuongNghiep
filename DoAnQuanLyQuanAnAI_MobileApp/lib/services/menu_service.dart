@@ -1,5 +1,6 @@
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
 import 'package:doanquanlyquananai_mobileapp/core/storage/local_cache.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:doanquanlyquananai_mobileapp/models/menu/menu_category.dart';
 import 'package:doanquanlyquananai_mobileapp/models/menu/menu_item.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -127,7 +128,7 @@ class MenuService {
         'Emoji':       data['emoji']       ?? data['Emoji'] ?? '🍽️',
         'ImagePath':   data['imagePath']   ?? data['ImagePath'],
         'IsAvailable': data['isAvailable'] ?? data['IsAvailable'] ?? true,
-        'CreatedAt':   DateTime.now().toIso8601String(),
+        'CreatedAt':   TimeUtils.nowUtcIso(),
       };
       final res = await _db.from('MenuItems').insert(dbData).select().single();
       await LocalCache.clearMenuCache();

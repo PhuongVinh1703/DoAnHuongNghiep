@@ -1,6 +1,7 @@
 import 'package:doanquanlyquananai_mobileapp/core/network/api_response.dart';
 import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
 import 'package:doanquanlyquananai_mobileapp/core/utils/ai_tracker.dart';
+import 'package:doanquanlyquananai_mobileapp/core/utils/time_utils.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class OrderService {
@@ -212,7 +213,7 @@ class OrderService {
             'TableId': tableId,
             'AccountId': accountId,
             'Status': 0, // Open
-            'OpenedAt': DateTime.now().toIso8601String(),
+            'OpenedAt': TimeUtils.nowUtcIso(),
             'Note': note ?? '',
           })
           .select('OrderId')
@@ -243,7 +244,7 @@ class OrderService {
               .from('Orders')
               .update({
                 'Status': 2,
-                'ClosedAt': DateTime.now().toIso8601String(),
+                'ClosedAt': TimeUtils.nowUtcIso(),
               })
               .eq('OrderId', newOrderId)
               .eq('Status', 0);
@@ -336,7 +337,7 @@ class OrderService {
           'ItemId': itemId,
           'Quantity': qty,
           'UnitPrice': price,
-          'AddedAt': DateTime.now().toIso8601String(),
+          'AddedAt': TimeUtils.nowUtcIso(),
           'IsDeleted': false,
           'Note': cleanNewNote.isNotEmpty ? cleanNewNote : null,
         });
@@ -546,7 +547,7 @@ class OrderService {
       // 2. Cập nhật nguyên tử chỉ khi Status = 0 để tuyệt đối không ghi đè đơn đã thanh toán (Status = 1)
       final cancelledRows = await _db
           .from('Orders')
-          .update({'Status': 2, 'ClosedAt': DateTime.now().toIso8601String()})
+          .update({'Status': 2, 'ClosedAt': TimeUtils.nowUtcIso()})
           .eq('OrderId', orderId)
           .eq('Status', 0)
           .select('OrderId');
