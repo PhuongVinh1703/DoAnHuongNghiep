@@ -11,6 +11,7 @@ import 'package:doanquanlyquananai_mobileapp/models/order/order.dart';
 import 'package:doanquanlyquananai_mobileapp/models/order/order_item.dart';
 import 'package:doanquanlyquananai_mobileapp/screens/staff/kds_screen.dart';
 import 'package:doanquanlyquananai_mobileapp/services/asset_damage_service.dart';
+import 'package:doanquanlyquananai_mobileapp/services/auth_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/invoice_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/slow_dish_service.dart';
 import 'package:doanquanlyquananai_mobileapp/services/table_operations_service.dart';
@@ -299,6 +300,19 @@ void main() {
           ]),
           0.0,
         );
+      },
+    );
+
+    test(
+      'RLS Session Token: isSignedAppSessionToken chấp nhận token HMAC chuẩn và từ chối token legacy/giả mạo',
+      () {
+        const validToken =
+            '12.1893456000.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+        expect(AuthService.isSignedAppSessionToken(validToken), isTrue);
+        expect(AuthService.isSignedAppSessionToken('supabase-session-1'), isFalse);
+        expect(AuthService.isSignedAppSessionToken('12.1893456000.short'), isFalse);
+        expect(AuthService.isSignedAppSessionToken(''), isFalse);
+        expect(AuthService.isSignedAppSessionToken(null), isFalse);
       },
     );
   });

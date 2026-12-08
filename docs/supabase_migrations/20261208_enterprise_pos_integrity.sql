@@ -976,7 +976,7 @@ BEGIN
     EXECUTE $policy$
       CREATE POLICY "accounts_update_policy" ON public."Accounts"
         FOR UPDATE
-        TO authenticated
+        TO anon, authenticated
         USING (
           "AccountId" = public.current_app_account_id()
           OR public.is_owner()

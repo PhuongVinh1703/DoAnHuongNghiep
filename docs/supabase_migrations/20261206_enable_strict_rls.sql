@@ -31,8 +31,25 @@ AS $$
     SELECT 1
     FROM public."Customers" c
     WHERE c."CustomerId" = p_customer_id
-      AND COALESCE(auth.jwt() ->> 'email', '') <> ''
-      AND lower(COALESCE(c."Email", '')) = lower(auth.jwt() ->> 'email')
+      AND (
+        (
+          COALESCE(auth.jwt() ->> 'email', '') <> ''
+          AND lower(TRIM(COALESCE(c."Email", ''))) = lower(TRIM(auth.jwt() ->> 'email'))
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM public.current_app_account() acc
+          JOIN public."Accounts" a ON a."AccountId" = acc."AccountId"
+          WHERE (
+            COALESCE(TRIM(a."Email"), '') <> ''
+            AND lower(TRIM(COALESCE(c."Email", ''))) = lower(TRIM(a."Email"))
+          )
+          OR (
+            COALESCE(TRIM(a."Phone"), '') <> ''
+            AND TRIM(COALESCE(c."Phone", '')) = TRIM(a."Phone")
+          )
+        )
+      )
   );
 $$;
 
@@ -85,7 +102,7 @@ CREATE POLICY "branches_select_policy" ON public."Branches"
 
 CREATE POLICY "branches_owner_write_policy" ON public."Branches"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (public.is_owner())
   WITH CHECK (public.is_owner());
 
@@ -100,7 +117,7 @@ CREATE POLICY "menucategories_select_policy" ON public."MenuCategories"
 
 CREATE POLICY "menucategories_manage_policy" ON public."MenuCategories"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (public.is_manager_or_owner())
   WITH CHECK (public.is_manager_or_owner());
 
@@ -115,7 +132,7 @@ CREATE POLICY "menuitems_select_policy" ON public."MenuItems"
 
 CREATE POLICY "menuitems_manage_policy" ON public."MenuItems"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (public.is_manager_or_owner())
   WITH CHECK (public.is_manager_or_owner());
 
@@ -130,7 +147,7 @@ CREATE POLICY "pointrewards_select_policy" ON public."PointRewards"
 
 CREATE POLICY "pointrewards_manage_policy" ON public."PointRewards"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (public.is_manager_or_owner())
   WITH CHECK (public.is_manager_or_owner());
 
@@ -145,7 +162,7 @@ CREATE POLICY "discountcampaigns_select_policy" ON public."DiscountCampaigns"
 
 CREATE POLICY "discountcampaigns_manage_policy" ON public."DiscountCampaigns"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (
@@ -175,7 +192,7 @@ DROP POLICY IF EXISTS "diningtables_manage_write" ON public."DiningTables";
 
 CREATE POLICY "diningtables_staff_select" ON public."DiningTables"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND "BranchId" = public.current_app_branch())
@@ -184,7 +201,7 @@ CREATE POLICY "diningtables_staff_select" ON public."DiningTables"
 
 CREATE POLICY "diningtables_staff_update" ON public."DiningTables"
   FOR UPDATE
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND "BranchId" = public.current_app_branch())
@@ -196,7 +213,7 @@ CREATE POLICY "diningtables_staff_update" ON public."DiningTables"
 
 CREATE POLICY "diningtables_manage_write" ON public."DiningTables"
   FOR INSERT
-  TO authenticated
+  TO anon, authenticated
   WITH CHECK (
     public.is_owner()
     OR (public.current_app_role() = 2 AND "BranchId" = public.current_app_branch())
@@ -205,7 +222,7 @@ CREATE POLICY "diningtables_manage_write" ON public."DiningTables"
 DROP POLICY IF EXISTS "diningtables_manage_delete" ON public."DiningTables";
 CREATE POLICY "diningtables_manage_delete" ON public."DiningTables"
   FOR DELETE
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.current_app_role() = 2 AND "BranchId" = public.current_app_branch())
@@ -217,7 +234,7 @@ DROP POLICY IF EXISTS "orders_branch_access" ON public."Orders";
 
 CREATE POLICY "orders_branch_access" ON public."Orders"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND public.is_table_in_current_branch("TableId"))
@@ -233,7 +250,7 @@ DROP POLICY IF EXISTS "orderitems_branch_access" ON public."OrderItems";
 
 CREATE POLICY "orderitems_branch_access" ON public."OrderItems"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND public.is_order_in_current_branch("OrderId"))
@@ -249,7 +266,7 @@ DROP POLICY IF EXISTS "ordertables_branch_access" ON public."OrderTables";
 
 CREATE POLICY "ordertables_branch_access" ON public."OrderTables"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND public.is_order_in_current_branch("OrderId"))
@@ -266,7 +283,7 @@ DROP POLICY IF EXISTS "invoices_staff_write" ON public."Invoices";
 
 CREATE POLICY "invoices_select_policy" ON public."Invoices"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND public.is_table_in_current_branch("TableId"))
@@ -275,7 +292,7 @@ CREATE POLICY "invoices_select_policy" ON public."Invoices"
 
 CREATE POLICY "invoices_staff_write" ON public."Invoices"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND public.is_table_in_current_branch("TableId"))
@@ -292,7 +309,7 @@ DROP POLICY IF EXISTS "invoiceitems_staff_write" ON public."InvoiceItems";
 
 CREATE POLICY "invoiceitems_select_policy" ON public."InvoiceItems"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR EXISTS (
@@ -308,7 +325,7 @@ CREATE POLICY "invoiceitems_select_policy" ON public."InvoiceItems"
 
 CREATE POLICY "invoiceitems_staff_write" ON public."InvoiceItems"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR EXISTS (
@@ -336,7 +353,7 @@ DROP POLICY IF EXISTS "servicerecoveries_branch_access" ON public."ServiceRecove
 
 CREATE POLICY "servicerecoveries_branch_access" ON public."ServiceRecoveries"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND public.is_order_in_current_branch("OrderId"))
@@ -353,7 +370,7 @@ DROP POLICY IF EXISTS "restaurantassets_manage_write" ON public."RestaurantAsset
 
 CREATE POLICY "restaurantassets_branch_select" ON public."RestaurantAssets"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND "BranchId" = public.current_app_branch())
@@ -361,7 +378,7 @@ CREATE POLICY "restaurantassets_branch_select" ON public."RestaurantAssets"
 
 CREATE POLICY "restaurantassets_manage_write" ON public."RestaurantAssets"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.current_app_role() = 2 AND "BranchId" = public.current_app_branch())
@@ -379,7 +396,7 @@ DROP POLICY IF EXISTS "damagereports_manage_update" ON public."DamageReports";
 
 CREATE POLICY "damagereports_branch_select" ON public."DamageReports"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND "BranchId" = public.current_app_branch())
@@ -387,7 +404,7 @@ CREATE POLICY "damagereports_branch_select" ON public."DamageReports"
 
 CREATE POLICY "damagereports_staff_insert" ON public."DamageReports"
   FOR INSERT
-  TO authenticated
+  TO anon, authenticated
   WITH CHECK (
     public.is_owner()
     OR (public.is_staff_or_above() AND "BranchId" = public.current_app_branch())
@@ -395,7 +412,7 @@ CREATE POLICY "damagereports_staff_insert" ON public."DamageReports"
 
 CREATE POLICY "damagereports_manage_update" ON public."DamageReports"
   FOR UPDATE
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.current_app_role() = 2 AND "BranchId" = public.current_app_branch())
@@ -416,7 +433,7 @@ DROP POLICY IF EXISTS "customers_access_policy" ON public."Customers";
 
 CREATE POLICY "customers_access_policy" ON public."Customers"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_staff_or_above()
     OR public.is_own_customer("CustomerId")
@@ -432,7 +449,7 @@ DROP POLICY IF EXISTS "customervouchers_access_policy" ON public."CustomerVouche
 
 CREATE POLICY "customervouchers_access_policy" ON public."CustomerVouchers"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_staff_or_above()
     OR public.is_own_customer("CustomerId")
@@ -450,7 +467,7 @@ DROP POLICY IF EXISTS "pointtransactions_update_policy" ON public."PointTransact
 
 CREATE POLICY "pointtransactions_select_policy" ON public."PointTransactions"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_staff_or_above()
     OR public.is_own_customer("CustomerId")
@@ -458,7 +475,7 @@ CREATE POLICY "pointtransactions_select_policy" ON public."PointTransactions"
 
 CREATE POLICY "pointtransactions_insert_policy" ON public."PointTransactions"
   FOR INSERT
-  TO authenticated
+  TO anon, authenticated
   WITH CHECK (
     public.is_staff_or_above()
     OR public.is_own_customer("CustomerId")
@@ -466,7 +483,7 @@ CREATE POLICY "pointtransactions_insert_policy" ON public."PointTransactions"
 
 CREATE POLICY "pointtransactions_update_policy" ON public."PointTransactions"
   FOR UPDATE
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_staff_or_above()
     OR public.is_own_customer("CustomerId")
@@ -482,7 +499,7 @@ DROP POLICY IF EXISTS "reservations_access_policy" ON public."Reservations";
 
 CREATE POLICY "reservations_access_policy" ON public."Reservations"
   FOR ALL
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (public.is_staff_or_above() AND "BranchId" = public.current_app_branch())
@@ -506,12 +523,12 @@ DROP POLICY IF EXISTS "actionlogs_select_kitchen_oos_staff" ON public."ActionLog
 
 CREATE POLICY "actionlogs_insert_staff" ON public."ActionLogs"
   FOR INSERT
-  TO authenticated
+  TO anon, authenticated
   WITH CHECK (public.is_staff_or_above());
 
 CREATE POLICY "actionlogs_select_managers" ON public."ActionLogs"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (
@@ -532,7 +549,7 @@ CREATE POLICY "actionlogs_select_managers" ON public."ActionLogs"
 
 CREATE POLICY "actionlogs_select_kitchen_oos_staff" ON public."ActionLogs"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_staff_or_above()
     AND "ActionType" = 38
@@ -548,12 +565,12 @@ DROP POLICY IF EXISTS "alerts_update_managers" ON public."Alerts";
 
 CREATE POLICY "alerts_insert_staff" ON public."Alerts"
   FOR INSERT
-  TO authenticated
+  TO anon, authenticated
   WITH CHECK (public.is_staff_or_above());
 
 CREATE POLICY "alerts_select_managers" ON public."Alerts"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (
@@ -574,7 +591,7 @@ CREATE POLICY "alerts_select_managers" ON public."Alerts"
 
 CREATE POLICY "alerts_update_managers" ON public."Alerts"
   FOR UPDATE
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (
@@ -622,12 +639,12 @@ DROP POLICY IF EXISTS "accounts_delete_policy" ON public."Accounts";
 
 CREATE POLICY "accounts_select_policy" ON public."Accounts"
   FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (
     "AccountId" = public.current_app_account_id()
     OR public.is_owner()
     OR (
-      public.current_app_role() = 2
+      public.is_staff_or_above()
       AND "BranchId" = public.current_app_branch()
       AND "Role" IN (1, 2, 4, 5)
     )
@@ -635,7 +652,7 @@ CREATE POLICY "accounts_select_policy" ON public."Accounts"
 
 CREATE POLICY "accounts_insert_policy" ON public."Accounts"
   FOR INSERT
-  TO authenticated
+  TO anon, authenticated
   WITH CHECK (
     public.is_owner()
     OR (
@@ -647,7 +664,7 @@ CREATE POLICY "accounts_insert_policy" ON public."Accounts"
 
 CREATE POLICY "accounts_update_policy" ON public."Accounts"
   FOR UPDATE
-  TO authenticated
+  TO anon, authenticated
   USING (
     "AccountId" = public.current_app_account_id()
     OR public.is_owner()
@@ -674,7 +691,7 @@ CREATE POLICY "accounts_update_policy" ON public."Accounts"
 
 CREATE POLICY "accounts_delete_policy" ON public."Accounts"
   FOR DELETE
-  TO authenticated
+  TO anon, authenticated
   USING (
     public.is_owner()
     OR (

@@ -13,6 +13,32 @@ class AuthService extends ChangeNotifier {
   static final RegExp _emailRegex = RegExp(
     r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
   );
+  static final RegExp _signedSessionTokenRegex = RegExp(
+    r'^\d+\.\d+\.[0-9a-fA-F]{64}$',
+  );
+
+  /// Kiểm tra token có đúng định dạng phiên ký HMAC-SHA256 từ máy chủ (`<id>.<exp>.<hex64>`) không.
+  static bool isSignedAppSessionToken(String? token) {
+    if (token == null) return false;
+    return _signedSessionTokenRegex.hasMatch(token.trim());
+  }
+
+  /// Gắn hoặc gỡ header `x-app-session` trên toàn bộ SupabaseClient (REST, RPC, Storage, Realtime).
+  void _applySessionHeader(String? token) {
+    try {
+      if (isSignedAppSessionToken(token)) {
+        final clean = token!.trim();
+        _db.headers = {
+          'x-app-session': clean,
+          'X-Client-Info': 'supabase-flutter;app_session=$clean',
+        };
+      } else if (token == null) {
+        _db.headers = const {};
+      }
+    } catch (_) {
+      // Bỏ qua trong môi trường unit test chưa khởi tạo đầy đủ SupabaseClient
+    }
+  }
 
   LoginResponse? _currentUser;
   bool _isLoading = false;
@@ -188,8 +214,16 @@ class AuthService extends ChangeNotifier {
           ..remove('PasswordHash');
       }
 
-      // 3. Nếu tài khoản có Email đã đăng ký trên Supabase Auth, đồng bộ phiên JWT & liên kết AuthUserId
-      String sessionToken = 'supabase-session-${verifiedAccount['AccountId']}';
+      // 3. Ưu tiên token ký HMAC-SHA256 từ máy chủ (`login_account`) để đi qua Strict RLS ngay cả khi không có auth.users
+      final serverSignedToken = verifiedAccount['SessionToken']?.toString().trim();
+      String sessionToken = isSignedAppSessionToken(serverSignedToken)
+          ? serverSignedToken!
+          : 'supabase-session-${verifiedAccount['AccountId']}';
+      if (isSignedAppSessionToken(serverSignedToken)) {
+        _applySessionHeader(serverSignedToken);
+      }
+
+      // Đồng bộ thêm phiên Supabase Auth JWT nếu tài khoản có Email trùng khớp trên auth.users
       final accountEmail = verifiedAccount['Email']?.toString().trim();
       if (accountEmail != null && _emailRegex.hasMatch(accountEmail)) {
         try {
@@ -198,7 +232,9 @@ class AuthService extends ChangeNotifier {
             password: password,
           );
           if (authRes.session?.accessToken != null) {
-            sessionToken = authRes.session!.accessToken;
+            if (!isSignedAppSessionToken(sessionToken)) {
+              sessionToken = authRes.session!.accessToken;
+            }
             try {
               await _db.rpc(
                 'link_account_auth_user',
@@ -234,8 +270,9 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Đăng xuất — xóa phiên Supabase Auth, xóa SecureStorage và reset toàn bộ Provider đã đăng ký
+  /// Đăng xuất — xóa phiên Supabase Auth, xóa header phiên RLS, xóa SecureStorage và reset toàn bộ Provider đã đăng ký
   Future<void> logout() async {
+    _applySessionHeader(null);
     try {
       await _db.auth.signOut();
     } catch (_) {}
@@ -278,6 +315,17 @@ class AuthService extends ChangeNotifier {
       return false;
     }
 
+    // Nếu máy đang giữ token legacy chưa có chữ ký HMAC và không có phiên Supabase Auth JWT,
+    // yêu cầu đăng nhập lại 1 lần để nhận SessionToken hợp lệ cho Strict RLS.
+    final hasSignedToken = isSignedAppSessionToken(token);
+    if (!hasSignedToken && _db.auth.currentSession == null) {
+      await logout();
+      return false;
+    }
+    if (hasSignedToken) {
+      _applySessionHeader(token);
+    }
+
     // Đối chiếu với server qua RPC get_account_session_status (fallback bảng Accounts không đọc PasswordHash)
     try {
       Map<String, dynamic>? row;
@@ -308,7 +356,9 @@ class AuthService extends ChangeNotifier {
       }
 
       _currentUser = LoginResponse(
-        token: _db.auth.currentSession?.accessToken ?? token,
+        token: hasSignedToken
+            ? token
+            : (_db.auth.currentSession?.accessToken ?? token),
         accountId: (row['AccountId'] as num).toInt(),
         username: (row['Username'] ?? username).toString(),
         fullName: (row['FullName'] ?? fullName).toString(),

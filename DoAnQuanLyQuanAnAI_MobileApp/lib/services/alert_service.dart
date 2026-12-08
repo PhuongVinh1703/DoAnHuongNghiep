@@ -83,6 +83,11 @@ class AlertService {
     }
   }
 
+  static const String _alertSelectPrimary =
+      '*, Accounts:Accounts!fk_alerts_accounts(FullName), Orders(TableId, DiningTables(BranchId, TableName, Branches(BranchId, Name)))';
+  static const String _alertSelectFallback =
+      '*, Accounts:Accounts!AccountId(FullName), Orders(TableId, DiningTables(BranchId, TableName, Branches(BranchId, Name)))';
+
   Future<ApiResult<List<Alert>>> getAlerts({
     bool? resolved,
     int? severity,
@@ -91,29 +96,38 @@ class AlertService {
     int page = 1,
   }) async {
     try {
-      var query = _db.from('Alerts').select(
-          '*, Accounts(FullName), Orders(TableId, DiningTables(BranchId, TableName, Branches(BranchId, Name)))');
+      Future<List<dynamic>> runQuery(String selectExpr) async {
+        var query = _db.from('Alerts').select(selectExpr);
+        if (resolved != null) {
+          query = query.eq('IsResolved', resolved);
+        }
+        if (severity != null) {
+          query = query.eq('Severity', severity);
+        }
+        if (alertType != null) {
+          query = query.eq('AlertType', alertType);
+        }
+        if (accountId != null) {
+          query = query.eq('AccountId', accountId);
+        }
 
-      if (resolved != null) {
-        query = query.eq('IsResolved', resolved);
-      }
-      if (severity != null) {
-        query = query.eq('Severity', severity);
-      }
-      if (alertType != null) {
-        query = query.eq('AlertType', alertType);
-      }
-      if (accountId != null) {
-        query = query.eq('AccountId', accountId);
+        const pageSize = 20;
+        final from = (page - 1) * pageSize;
+        final to = from + pageSize - 1;
+        return await query.order('CreatedAt', ascending: false).range(from, to);
       }
 
-      final pageSize = 20;
-      final from = (page - 1) * pageSize;
-      final to = from + pageSize - 1;
-
-      final res =
-          await query.order('CreatedAt', ascending: false).range(from, to);
-      final list = (res as List).map((e) => Alert.fromJson(e)).toList();
+      List<dynamic> res;
+      try {
+        res = await runQuery(_alertSelectPrimary);
+      } on PostgrestException catch (pe) {
+        if (pe.code == 'PGRST200' || pe.code == 'PGRST201') {
+          res = await runQuery(_alertSelectFallback);
+        } else {
+          rethrow;
+        }
+      }
+      final list = res.map((e) => Alert.fromJson(e)).toList();
       return ApiResult.success(list);
     } catch (e) {
       return ApiResult.failure('Lỗi lấy danh sách cảnh báo: $e');
@@ -122,12 +136,24 @@ class AlertService {
 
   Future<ApiResult<Alert>> getById(int id) async {
     try {
-      final res = await _db
-          .from('Alerts')
-          .select(
-              '*, Accounts(FullName), Orders(TableId, DiningTables(BranchId, TableName, Branches(BranchId, Name)))')
-          .eq('AlertId', id)
-          .single();
+      Map<String, dynamic> res;
+      try {
+        res = await _db
+            .from('Alerts')
+            .select(_alertSelectPrimary)
+            .eq('AlertId', id)
+            .single();
+      } on PostgrestException catch (pe) {
+        if (pe.code == 'PGRST200' || pe.code == 'PGRST201') {
+          res = await _db
+              .from('Alerts')
+              .select(_alertSelectFallback)
+              .eq('AlertId', id)
+              .single();
+        } else {
+          rethrow;
+        }
+      }
       return ApiResult.success(Alert.fromJson(res));
     } catch (e) {
       return ApiResult.failure('Không tìm thấy cảnh báo: $e');
